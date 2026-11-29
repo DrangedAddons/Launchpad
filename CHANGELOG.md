@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+- **Every addon in the settings table has an Options cell.** The "Your minimap icons" table now has three cells to click per addon: Menu (pin it), Minimap (keep its own button) and Options (read its options for the search). The Options cell shows "read", "reading 12" or "42 listed".
+- **Reading any addon's window.** For an addon without a recipe, the Options cell opens the addon as its minimap button would and reads the window that appears. It keeps reading while the window is open, so click through its tabs and pages, then close it. What it read is kept with the addon's version and listed in the search under "<Addon> settings". A result opens the addon (it can't jump to the page: Launchpad doesn't know how that window is worked).
+  - EllesmereUI's Options cell runs its full scan, which needs no clicking through.
+  - Right-click an Options cell to forget what was read. `/launchpad read <addon>` does the same as the cell.
+  - If the addon's button opens the game's Settings window, nothing more is needed: that page is read by itself.
+- A right-click anywhere on a row still pins it, and a click on the addon's name still keeps or hides its button.
+
 ## 0.12.0
 - **Launchpad can read an addon's own options window, in game.** Some addons keep their options in a window of their own, where the search can't see them from outside. Launchpad now opens that window itself, steps through its pages and reads the options off them, the way you would. What it read is saved with the addon's version and listed in the search from then on. When the addon updates, one more scan brings it up to date: no new Launchpad needed.
 - **EllesmereUI is the first.** `/launchpad scan`, or "Read EllesmereUI's options" in Launchpad's settings, opens EllesmereUI, goes through every module and page for a few seconds, and closes it again where you had it. After that "swing" finds Enable Swing Timer under EllesmereUI settings, with where it lives (Resource Bars > Swing Timer > Layout), and a click opens EllesmereUI on that row. Options are found by name, by section and by tooltip.

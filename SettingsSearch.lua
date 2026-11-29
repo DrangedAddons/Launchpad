@@ -73,12 +73,13 @@ end
 
 -- every piece of text on the frame and the frames inside it, in the order found
 local function ReadFrame(frame, out, seen, state, depth)
-	if type(frame) ~= "table" or depth > 12 or state.objects > PAGE_OBJECTS or #out >= PAGE_TEXTS then return end
+	local most = state.max or PAGE_TEXTS
+	if type(frame) ~= "table" or depth > 12 or state.objects > (state.maxObjects or PAGE_OBJECTS) or #out >= most then return end
 	if frame.IsForbidden and frame:IsForbidden() then return end
 	state.objects = state.objects + 1
 	local function take(text)
 		local s = Label(text)
-		if s and not seen[s:lower()] and #out < PAGE_TEXTS then
+		if s and not seen[s:lower()] and #out < most then
 			seen[s:lower()] = true
 			out[#out + 1] = s
 		end
@@ -97,6 +98,9 @@ local function ReadFrame(frame, out, seen, state, depth)
 		end
 	end
 end
+
+-- the same reader for an addon's own window (Scan.lua): state = { objects = 0, max =, maxObjects = }
+L.ReadFrameText = ReadFrame
 
 -- The text of a page: what's on it now, then what was read before (this version of the addon)
 -- and isn't drawn at the moment. Kept in LaunchpadDB.pageText.

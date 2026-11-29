@@ -14,7 +14,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - **Links:** pages inside addons, run through the addon's own slash command. Found by the search, or from the arrow on an addon's row. Add your own in the settings as `Name = /command`.
 - **Shift-click into the search:** with the menu open, shift-click an item in your bags, a link in chat or a quest in the quest log and its name goes into the search box.
 - **Settings search:** three or more letters also search settings by name: the game's Settings window, the text on each addon's own page under Options > AddOns, and addons built on Ace3. Each addon gets its own heading, and a click opens that page (out of combat). Nothing is addon-specific: any addon is read as soon as it's there. An addon that keeps its options in a window of its own can't be read this way; see the next point.
-- **Reads an addon's own options window:** for an addon that keeps its options in its own window, Launchpad opens the window, steps through its pages and reads the options off them. `/launchpad scan` (or the row in the settings) does it; the listing is kept until the addon updates, then one more scan refreshes it. EllesmereUI is covered. Others need a short recipe (see below).
+- **Reads an addon's own options window:** for an addon that keeps its options in its own window, Launchpad opens the window, steps through its pages and reads the options off them. `/launchpad scan` (or the row in the settings) does it; the listing is kept until the addon updates, then one more scan refreshes it. EllesmereUI is covered by a recipe that needs no clicking. For any other addon, the Options cell in the settings table (or `/launchpad read <addon>`) opens it and reads its window while you click through its tabs.
 - **ItemTree search:** with ItemTree installed, three or more letters also search its items, recipes, NPCs, quests, vendors, zones, nodes and sets, each under its own heading. A "+N more" row lists more of that kind. A result opens in ItemTree. Without ItemTree the results say so.
 
 ## Using it
@@ -24,7 +24,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - `/launchpad pin <addon>`, `/launchpad unpin <addon>`, `/launchpad keep <addon>` (keeps or hides its own minimap button).
 - `/launchpad gear <set>` puts a gear set on. `/launchpad spec [1|2]` switches talents; with no number, to the other group. Both work in macros.
 - `/launchpad buttons` hides or shows the other minimap buttons. `/launchpad minimap` hides or shows Launchpad's own.
-- `/launchpad scan [addon]` reads an addon's own options window so the search can list its options.
+- `/launchpad scan [addon]` reads an addon's own options window so the search can list its options. `/launchpad read <addon>` opens any addon and reads what's on its window.
 - `/launchpad winkey` opens the menu on the Windows key, if the game sees that key. `/launchpad keytest` names every key you press for 15 seconds so you can check.
 - Drag the menu by its footer or an empty part to move it; it opens there from then on.
 - `/launchpad reset` puts the settings window back and sends the menu back to its minimap button. `/launchpad debug` prints what it found.

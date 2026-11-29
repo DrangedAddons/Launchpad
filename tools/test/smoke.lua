@@ -697,4 +697,103 @@ check(not Results():find("ELLESMEREUI"), "with EllesmereUI not loaded its option
 L.HideMenu()
 VERSIONS = nil
 
+section("any other addon: open it and read its window")
+-- DBM's button toggles its own options window; the window has two tabs' worth of text
+local dbmWin = NewObj("Frame", "DBMOptionsFrame", UIParent)
+dbmWin._shown, dbmWin._w, dbmWin._h = false, 600, 400
+Says(dbmWin, "DBM")
+Says(dbmWin, "Show boss timers")
+DBI:Register("DBM", LDB:NewDataObject("DBM", { type = "launcher", icon = "Interface\\Icons\\INV_Misc_Bomb_01", label = "DBM",
+    OnClick = function() if dbmWin:IsShown() then dbmWin:Hide() else dbmWin:Show() end end }), { hide = false })
+-- a button that only opens a small menu
+local tiny = NewObj("Frame", "TinyMenu", UIParent)
+tiny._shown, tiny._w, tiny._h = false, 120, 60
+Says(tiny, "A menu line")
+DBI:Register("Tiny", LDB:NewDataObject("Tiny", { type = "launcher", icon = "Interface\\Icons\\INV_Misc_Bomb_01", label = "Tiny",
+    OnClick = function() tiny:Show() end }), { hide = false })
+local dbm = L.Find("dbm")
+check(dbm and select(1, L.OptionsState(dbm)) == "none", "nothing is known of DBM's options yet")
+PRINTED = {}
+L.ReadOptions(dbm)
+check(dbmWin:IsShown(), "reading an addon's options opens it, as its minimap button would")
+FlushTimers()
+local wKey, wCount = L.Watching()
+check(wKey == "dbi:DBM" and wCount == 2 and printed("Click through its tabs and pages"), "the window that appeared is being read", wCount)
+check(select(1, L.OptionsState(dbm)) == "reading", "and its row says so")
+local tab2 = NewObj("Frame", nil, dbmWin)
+Says(tab2, "Warn before pulls")
+FlushTimers()
+check(select(2, L.Watching()) == 3, "what shows up as you click through its tabs is noted too", select(2, L.Watching()))
+dbmWin:Hide()
+FlushTimers()
+local read = db.windows and db.windows["dbi:DBM"]
+check(not L.Watching() and read and #read.t == 2 and printed("2 labels read from DBM's window"),
+    "closing the window keeps what was read (its own name left out)", read and #read.t)
+check(select(1, L.OptionsState(dbm)) == "current" and select(2, L.OptionsState(dbm)) == 2, "its row shows how many")
+Search("pulls")
+check(Results() == "#DBM SETTINGS [1], Warn before pulls (in DBM's window)", "and the search lists them under the addon", Results())
+Pick("Warn before pulls")
+check(dbmWin:IsShown(), "a result opens the addon")
+-- its window already open: the first click closes it, so it's clicked once more
+L.ReadOptions(dbm)
+FlushTimers()
+check(dbmWin:IsShown() and L.Watching() == "dbi:DBM", "an addon whose window was already open is opened again and read")
+L.ReadOptions(dbm)
+check(not L.Watching(), "its Options cell again stops the reading")
+dbmWin:Hide()
+PRINTED = {}
+L.ReadOptions(L.Find("tiny"))
+FlushTimers()
+FlushTimers()
+check(not L.Watching() and printed("didn't open a window Launchpad can read"), "a button that opens no window says so", PRINTED[#PRINTED])
+tiny:Hide()
+L.ForgetOptions(dbm)
+check(db.windows["dbi:DBM"] == nil and select(1, L.OptionsState(dbm)) == "none", "what was read can be forgotten")
+
+section("the addon table: a click does what its column says")
+L.panel:Toggle()
+local function TableRow(name)
+    L.panel:Refresh()
+    for _, e in ipairs(L.panel.entries) do
+        if e.cells and e.cells[1]:find(name, 1, true) then return e end
+    end
+end
+local col
+local realColumn = L.ClickedColumn
+L.ClickedColumn = function() return col end
+local row = TableRow("DBM")
+check(row and #row.cells == 4 and row.cells[4]:find("read"), "each addon has an Options cell", row and row.cells[4])
+col = 2
+row.onClick(row, L.panel, "LeftButton")
+check(L.IsPinned(dbm) and TableRow("DBM").cells[2]:find("pinned"), "the Menu cell pins it")
+col = 3
+row.onClick(row, L.panel, "LeftButton")
+check(db.keep["dbi:DBM"], "the Minimap cell keeps its button")
+col = 4
+row.onClick(row, L.panel, "LeftButton")
+FlushTimers()
+check(L.Watching() == "dbi:DBM" and TableRow("DBM").cells[4]:find("reading"), "the Options cell reads its options", TableRow("DBM").cells[4])
+dbmWin:Hide()
+FlushTimers()
+check(TableRow("DBM").cells[4]:find("2 listed"), "and then shows how many", TableRow("DBM").cells[4])
+row.onClick(row, L.panel, "RightButton")
+check(TableRow("DBM").cells[4]:find("read") and db.windows["dbi:DBM"] == nil, "a right-click on it forgets them")
+col = nil
+row.onClick(row, L.panel, "RightButton")
+check(not L.IsPinned(dbm), "where the client won't say which cell, a right-click still pins and unpins")
+row.onClick(row, L.panel, "LeftButton")
+check(not db.keep["dbi:DBM"], "and a click still keeps or hides the button")
+-- an addon with a recipe gets the full scan from its Options cell
+L.AddScanner({ addon = "Questie", label = "Questie", Available = function() return true end, Open = function() end,
+    Ready = function() return true end, Sections = function() return {} end, Enter = function() end, Pages = function() return {} end,
+    Select = function() end, Read = function() return {} end, End = function() end, OpenAt = function() end })
+col = 4
+local questRow = TableRow("Questie")
+questRow.onClick(questRow, L.panel, "LeftButton")
+check(L.ScanRunning() == "Questie", "an addon Launchpad has a recipe for gets its full scan instead")
+FlushTimers()
+L.ClickedColumn = realColumn
+check(L.ClickedColumn(nil) == nil, "(no table, no column)")
+L.panel:Hide()
+
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

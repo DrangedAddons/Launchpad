@@ -1361,9 +1361,28 @@ local grid = {
 	cols = {
 		{ title = "Addon", flex = true },
 		{ title = "Menu", w = 60, align = "CENTER", tip = "Pinned entries sit at the top of the menu" },
-		{ title = "Minimap", w = 70, align = "CENTER", tip = "Whether it keeps its own minimap button" },
+		{ title = "Minimap", w = 60, align = "CENTER", tip = "Whether it keeps its own minimap button" },
+		{ title = "Options", w = 78, align = "CENTER",
+			tip = "Read this addon's options so the search can list them. Click: read them. Right-click: forget them." },
 	},
 }
+
+-- Which column of a table row the mouse is over (1 = the first). The table is the settings
+-- library's: it keeps where each column sits on the grid it was given, and the row under the
+-- mouse is the frame that has the mouse. nil when the client won't say.
+function L.ClickedColumn(g)
+	local pos = type(g) == "table" and g._pos
+	local foci = GetMouseFoci and GetMouseFoci()
+	local row = type(foci) == "table" and foci[1] or (GetMouseFocus and GetMouseFocus()) or nil
+	if type(pos) ~= "table" or type(row) ~= "table" or type(row.GetLeft) ~= "function" then return nil end
+	local left, scale, x = row:GetLeft(), row:GetEffectiveScale(), GetCursorPosition()
+	if not (left and x and scale) or scale <= 0 then return nil end
+	x = x / scale - left
+	for i, p in ipairs(pos) do
+		if x >= p.x - 5 and x < p.x + p.w + 5 then return i end
+	end
+	return nil
+end
 
 local function Build()
 	local out = {}
@@ -1490,7 +1509,7 @@ local function Build()
 	end
 
 	out[#out + 1] = { header = "Your minimap icons" }
-	out[#out + 1] = { text = "Click: keep its minimap button.  Right-click: pin it." }
+	out[#out + 1] = { text = "Click a cell: Menu pins it, Minimap keeps its button, Options reads its options." }
 	out[#out + 1] = { grid = grid, heading = true }
 	for i, e in ipairs(entries) do
 		local own
@@ -1501,14 +1520,40 @@ local function Build()
 		else
 			own = GREY .. "hidden|r"
 		end
+		-- its options, as the search knows them
+		local state, n = "none", 0
+		if L.OptionsState then state, n = L.OptionsState(e) end
+		local read
+		if state == "reading" then
+			read = ACCENT .. "reading" .. (n > 0 and (" " .. n) or "") .. "|r"
+		elseif state == "current" then
+			read = n .. " listed"
+		elseif state == "old" then
+			read = YELLOW .. n .. " old|r"
+		else
+			read = GREY .. "read|r"
+		end
 		out[#out + 1] = {
 			grid = grid, stripe = i % 2 == 0,
-			cells = { IconText(e) .. e.label, L.IsPinned(e) and (YELLOW .. "pinned|r") or "", own },
+			cells = { IconText(e) .. e.label, L.IsPinned(e) and (YELLOW .. "pinned|r") or (GREY .. "pin|r"), own, read },
+			-- the cell clicked says what to do; where the client won't say which, as before:
+			-- left keeps the button, right pins
 			onClick = function(_, _, mouseButton)
-				if mouseButton == "RightButton" then L.SetPinned(e, not L.IsPinned(e)) else L.SetKeep(e, not db.keep[e.key]) end
+				local col = L.ClickedColumn(grid)
+				local right = mouseButton == "RightButton"
+				if col == 4 then
+					if right then L.ForgetOptions(e) else L.ReadOptions(e) end
+				elseif col == 2 or (right and col ~= 3) then
+					L.SetPinned(e, not L.IsPinned(e))
+				else
+					L.SetKeep(e, not db.keep[e.key])
+				end
 			end,
 			tip = e.label .. (e.notes and e.notes ~= "" and ("\n" .. e.notes) or "")
-				.. "\n\nClick: keep its own minimap button (or hide it)\nRight-click: pin it to the top of the menu",
+				.. "\n\nMenu: pin it to the top of the menu (right-click anywhere does too)"
+				.. "\nMinimap: keep its own minimap button, or hide it"
+				.. "\nOptions: open it and read its options, so the search can list them. Click through its tabs,"
+				.. " then close it. Right-click to forget them.",
 		}
 	end
 	return out
@@ -1682,6 +1727,13 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		L.ShowSetup()
 	elseif cmd == "scan" then
 		L.ScanCommand(rest)
+	elseif cmd == "read" then
+		local e = L.Find(rest)
+		if e then
+			L.ReadOptions(e)
+		else
+			Print("/launchpad read <addon>: opens that addon and reads its window's options for the search")
+		end
 	elseif cmd == "keytest" then
 		L.KeyTest(15)
 	elseif cmd == "winkey" then
@@ -1747,7 +1799,8 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 	elseif cmd == "help" then
 		Print("/launchpad: open the menu  |  /launchpad options  |  /launchpad key: pick the key that opens it"
 			.. "  |  /launchpad pin|unpin <addon>  |  /launchpad keep <addon>")
-		print("  /launchpad scan [addon]: read an addon's own options window so the search can list them")
+		print("  /launchpad scan [addon]: read an addon's own options window so the search can list them"
+			.. "  |  /launchpad read <addon>: open any addon and read what's on its window")
 		print("  /launchpad gear <set>: put a gear set on  |  /launchpad spec [1|2]: switch talents (no number: the other group)"
 			.. "  - both work in macros, /lpad for short")
 		print("  /launchpad buttons: hide or show the other minimap buttons  |  /launchpad minimap: Launchpad's own button"

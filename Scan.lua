@@ -288,7 +288,212 @@ function L.ScanIndex(add)
 			end
 		end
 	end
+	-- what was read off other addons' windows: a result opens the addon
+	local windows = L.db.windows
+	if type(windows) == "table" then
+		local byKey = {}
+		for _, e in ipairs(L.Entries()) do byKey[e.key] = e end
+		for key, kept in pairs(windows) do
+			local e = byKey[key]
+			if e and type(kept) == "table" and type(kept.t) == "table" then
+				for _, text in ipairs(kept.t) do
+					if type(text) == "string" then
+						add({ label = text, where = "in " .. e.label .. "'s window", group = e.label .. " settings", app = e.name,
+							open = function()
+								local now = L.Find(key)
+								if now then L.Launch(now, "LeftButton") end
+							end })
+						n = n + 1
+					end
+				end
+			end
+		end
+	end
 	return n
+end
+
+-- ---------------------------------------------------------------------------
+-- Any other addon: open it and read what's on its window.
+-- An addon with no recipe can't be stepped through by itself, but Launchpad knows
+-- how to open it (it does what the addon's minimap button does), can see which
+-- window appeared, and can read the text on it. So: it opens the addon, and while
+-- that window stays open it keeps reading, as you click through its tabs and
+-- pages. Close the window (or click the addon's Options cell again) and what was
+-- read is kept in LaunchpadDB.windows with the addon's version and listed in the
+-- search under "<Addon> settings". A result opens the addon; it can't jump to
+-- the page, because Launchpad doesn't know how that addon's window is worked.
+-- ---------------------------------------------------------------------------
+local WATCH_TICK, WATCH_LIMIT = 0.5, 180 -- seconds between reads, and the longest a window is watched
+local WINDOW_TEXTS, WINDOW_OBJECTS = 600, 12000
+local MIN_W, MIN_H = 200, 120            -- smaller than this is a menu or a tooltip, not a window
+-- frames that appear for other reasons, by the start of their name
+local NOT_WINDOWS = { "Launchpad", "LibDBIcon10_", "GameTooltip", "DropDownList", "StaticPopup", "LibSummaryPanel" }
+local watching -- { e = entry, frames = {...}, out = {...}, seen = {...}, started = time }
+
+local function ShownFrames()
+	local set = {}
+	local ok, children = pcall(function() return { UIParent:GetChildren() } end)
+	for _, f in ipairs(ok and children or {}) do
+		if type(f) == "table" and f.IsShown and f:IsShown() then set[f] = true end
+	end
+	return set
+end
+
+-- the windows that appeared since `before`: shown now, not then, big enough, and not Launchpad's own
+local function NewWindows(before)
+	local list, settings = {}, false
+	for f in pairs(ShownFrames()) do
+		if not before[f] and not (f.IsForbidden and f:IsForbidden()) then
+			local name = f.GetName and f:GetName()
+			local skip = false
+			if type(name) == "string" then
+				if name == "SettingsPanel" then settings, skip = true, true end
+				for _, prefix in ipairs(NOT_WINDOWS) do
+					if name:sub(1, #prefix) == prefix then skip = true end
+				end
+			end
+			local w, h = tonumber(f.GetWidth and f:GetWidth()) or 0, tonumber(f.GetHeight and f:GetHeight()) or 0
+			if not skip and w >= MIN_W and h >= MIN_H then list[#list + 1] = f end
+		end
+	end
+	return list, settings
+end
+
+local function ReadWindows()
+	local w = watching
+	local state = { objects = 0, max = WINDOW_TEXTS, maxObjects = WINDOW_OBJECTS }
+	for _, f in ipairs(w.frames) do
+		pcall(L.ReadFrameText, f, w.out, w.seen, state, 1)
+	end
+end
+
+local function AnyShown(frames)
+	for _, f in ipairs(frames) do
+		if f.IsShown and f:IsShown() then return true end
+	end
+	return false
+end
+
+-- what was read from an addon's window: "none", "old" or "current", and how many labels
+function L.WatchState(e)
+	local kept = L.db and type(L.db.windows) == "table" and L.db.windows[e.key]
+	if type(kept) ~= "table" or type(kept.t) ~= "table" then return "none", 0 end
+	return kept.v == Version(e.name) and "current" or "old", #kept.t
+end
+
+-- the addon whose window is being read now (its entry's key), and how many labels so far
+function L.Watching()
+	if watching then return watching.e.key, #watching.out end
+end
+
+function L.StopWatch(why)
+	local w = watching
+	if not w then return end
+	watching = nil
+	local name = w.e.label
+	-- its own name isn't one of its options
+	local list = {}
+	for _, s in ipairs(w.out) do
+		if s:lower() ~= name:lower() then list[#list + 1] = s end
+	end
+	if #list > 0 then
+		L.db.windows = type(L.db.windows) == "table" and L.db.windows or {}
+		L.db.windows[w.e.key] = { v = Version(w.e.name), name = w.e.name, label = name, t = list }
+		if L.SettingsStale then L.SettingsStale() end
+		Print(#list .. " labels read from " .. name .. "'s window" .. (why and (" (" .. why .. ")") or "")
+			.. ". They're in the search under " .. name .. " settings.")
+	else
+		Print("nothing to read on " .. name .. "'s window.")
+	end
+	L.Changed()
+end
+
+local function WatchTick(w)
+	if watching ~= w then return end
+	ReadWindows()
+	if not AnyShown(w.frames) then return L.StopWatch() end
+	if InCombatLockdown() then return L.StopWatch("a fight started") end
+	if GetTime() - w.started > WATCH_LIMIT then return L.StopWatch("time's up") end
+	-- the settings window shows the count: redraw it only when the count has moved
+	if w.drawn ~= #w.out then
+		w.drawn = #w.out
+		L.Changed()
+	end
+	C_Timer.After(WATCH_TICK, function() WatchTick(w) end)
+end
+
+-- open the addon (as its minimap button would) and read the window that appears.
+-- A button that closed a window that was already open is clicked once more.
+function L.RunWatch(e)
+	if not (e and L.db) then return false end
+	if running then
+		Print("still reading " .. (running.r.label or running.r.addon) .. "'s options: try again when its window has closed")
+		return false
+	end
+	if watching then L.StopWatch() end
+	if InCombatLockdown() then
+		Print("reading " .. e.label .. "'s window has to wait until you're out of combat")
+		return false
+	end
+	L.HideMenu()
+	local function Attempt(n)
+		local before = ShownFrames()
+		L.Launch(e, "LeftButton")
+		C_Timer.After(0.4, function()
+			if watching or running then return end
+			local frames, settings = NewWindows(before)
+			if #frames > 0 then
+				watching = { e = e, frames = frames, out = {}, seen = {}, started = GetTime() }
+				Print("reading " .. e.label .. "'s window. Click through its tabs and pages, then close it:"
+					.. " Launchpad notes what's on each.")
+				WatchTick(watching)
+			elseif settings then
+				Print(e.label .. " opened the game's Settings window: its page there is read already, by itself.")
+			elseif n < 2 then
+				Attempt(n + 1)
+			else
+				Print(e.label .. "'s button didn't open a window Launchpad can read. Its options may be under Options > AddOns,"
+					.. " which is read by itself.")
+			end
+		end)
+	end
+	Attempt(1)
+	return true
+end
+
+-- the Options cell of an addon's row: a recipe's full scan where there is one, else open-and-read
+local function RecipeFor(e)
+	return scanners[e.name] or scanners[e.label]
+end
+
+function L.ReadOptions(e)
+	if not e then return end
+	local r = RecipeFor(e)
+	if r then return L.RunScan(r.addon) end
+	if watching and watching.e.key == e.key then return L.StopWatch() end
+	return L.RunWatch(e)
+end
+
+function L.ForgetOptions(e)
+	if not (e and L.db) then return end
+	local r = RecipeFor(e)
+	if r and type(L.db.scans) == "table" then L.db.scans[r.addon] = nil end
+	if type(L.db.windows) == "table" then L.db.windows[e.key] = nil end
+	if L.SettingsStale then L.SettingsStale() end
+	L.Changed()
+end
+
+-- what an addon's Options cell says, and whether there's anything read to forget
+function L.OptionsState(e)
+	local r = RecipeFor(e)
+	if r then
+		if L.ScanRunning() == r.addon then return "reading", 0 end
+		local state, n = L.ScanState(r.addon)
+		return state, n
+	end
+	local key, n = L.Watching()
+	if key == e.key then return "reading", n end
+	return L.WatchState(e)
 end
 
 -- ---------------------------------------------------------------------------
