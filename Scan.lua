@@ -316,19 +316,29 @@ end
 -- Any other addon: open it and read what's on its window.
 -- An addon with no recipe can't be stepped through by itself, but Launchpad knows
 -- how to open it (it does what the addon's minimap button does), can see which
--- window appeared, and can read the text on it. So: it opens the addon, and while
--- that window stays open it keeps reading, as you click through its tabs and
--- pages. Close the window (or click the addon's Options cell again) and what was
--- read is kept in LaunchpadDB.windows with the addon's version and listed in the
--- search under "<Addon> settings". A result opens the addon; it can't jump to
--- the page, because Launchpad doesn't know how that addon's window is worked.
+-- window appeared, and can read the text on it. Two ways:
+--   by hand (an addon's Options cell): it opens the addon and keeps reading while
+--     the window stays open, as you click through its tabs and pages. Close the
+--     window, or click the cell again, to finish.
+--   by itself (Read all): it opens the addon, reads what the window shows for a
+--     moment, closes it and goes on to the next. Only what the window opens on
+--     is read; a by-hand read of the same addon adds its other tabs.
+-- What was read is kept in LaunchpadDB.windows with the addon's version (a later
+-- read of the same version adds to it) and listed in the search under
+-- "<Addon> settings". A result opens the addon; it can't jump to the page,
+-- because Launchpad doesn't know how that addon's window is worked.
+-- A button that opens no window is clicked a second time: one that had closed
+-- an open window opens it again, and one that switched something switches it
+-- back.
 -- ---------------------------------------------------------------------------
 local WATCH_TICK, WATCH_LIMIT = 0.5, 180 -- seconds between reads, and the longest a window is watched
+local AUTO_TICKS = 2                     -- reads of a window before Read all closes it
 local WINDOW_TEXTS, WINDOW_OBJECTS = 600, 12000
 local MIN_W, MIN_H = 200, 120            -- smaller than this is a menu or a tooltip, not a window
 -- frames that appear for other reasons, by the start of their name
 local NOT_WINDOWS = { "Launchpad", "LibDBIcon10_", "GameTooltip", "DropDownList", "StaticPopup", "LibSummaryPanel" }
-local watching -- { e = entry, frames = {...}, out = {...}, seen = {...}, started = time }
+local watching -- { e = entry, frames = {...}, out = {...}, seen = {...}, started = time, auto = { done = fn } }
+local all      -- Read all in progress: { list = entries, i = n, read = n, labels = n, none = { names } }
 
 local function ShownFrames()
 	local set = {}
@@ -386,33 +396,55 @@ function L.Watching()
 	if watching then return watching.e.key, #watching.out end
 end
 
+-- finish reading: keep what was read (added to what this version's earlier reads found)
 function L.StopWatch(why)
 	local w = watching
 	if not w then return end
 	watching = nil
-	local name = w.e.label
-	-- its own name isn't one of its options
-	local list = {}
-	for _, s in ipairs(w.out) do
-		if s:lower() ~= name:lower() then list[#list + 1] = s end
+	local name, version = w.e.label, Version(w.e.name)
+	local list, seen = {}, {}
+	local function take(s)
+		-- its own name isn't one of its options
+		if type(s) == "string" and s:lower() ~= name:lower() and not seen[s:lower()] and #list < WINDOW_TEXTS then
+			seen[s:lower()] = true
+			list[#list + 1] = s
+		end
+	end
+	for _, s in ipairs(w.out) do take(s) end
+	L.db.windows = type(L.db.windows) == "table" and L.db.windows or {}
+	local kept = L.db.windows[w.e.key]
+	if type(kept) == "table" and kept.v == version and type(kept.t) == "table" then
+		for _, s in ipairs(kept.t) do take(s) end
 	end
 	if #list > 0 then
-		L.db.windows = type(L.db.windows) == "table" and L.db.windows or {}
-		L.db.windows[w.e.key] = { v = Version(w.e.name), name = w.e.name, label = name, t = list }
+		L.db.windows[w.e.key] = { v = version, name = w.e.name, label = name, t = list }
 		if L.SettingsStale then L.SettingsStale() end
-		Print(#list .. " labels read from " .. name .. "'s window" .. (why and (" (" .. why .. ")") or "")
-			.. ". They're in the search under " .. name .. " settings.")
-	else
-		Print("nothing to read on " .. name .. "'s window.")
+	end
+	if not w.auto then
+		if #list > 0 then
+			Print(#list .. " labels read from " .. name .. "'s window" .. (why and (" (" .. why .. ")") or "")
+				.. ". They're in the search under " .. name .. " settings.")
+		else
+			Print("nothing to read on " .. name .. "'s window.")
+		end
 	end
 	L.Changed()
+	if w.auto and w.auto.done then w.auto.done(#list, why) end
 end
 
 local function WatchTick(w)
 	if watching ~= w then return end
 	ReadWindows()
+	w.ticks = (w.ticks or 0) + 1
 	if not AnyShown(w.frames) then return L.StopWatch() end
 	if InCombatLockdown() then return L.StopWatch("a fight started") end
+	if w.auto and w.ticks >= AUTO_TICKS then
+		-- read: close what was opened and move on
+		for _, f in ipairs(w.frames) do
+			if f.IsShown and f:IsShown() then pcall(f.Hide, f) end
+		end
+		return L.StopWatch()
+	end
 	if GetTime() - w.started > WATCH_LIMIT then return L.StopWatch("time's up") end
 	-- the settings window shows the count: redraw it only when the count has moved
 	if w.drawn ~= #w.out then
@@ -423,8 +455,8 @@ local function WatchTick(w)
 end
 
 -- open the addon (as its minimap button would) and read the window that appears.
--- A button that closed a window that was already open is clicked once more.
-function L.RunWatch(e)
+-- auto: { done = function(labels, why) } for Read all: read for a moment, close it, say nothing.
+function L.RunWatch(e, auto)
 	if not (e and L.db) then return false end
 	if running then
 		Print("still reading " .. (running.r.label or running.r.addon) .. "'s options: try again when its window has closed")
@@ -438,19 +470,30 @@ function L.RunWatch(e)
 	L.HideMenu()
 	local function Attempt(n)
 		local before = ShownFrames()
+		local settingsWasUp = before[rawget(_G, "SettingsPanel") or false] == true
 		L.Launch(e, "LeftButton")
 		C_Timer.After(0.4, function()
 			if watching or running then return end
 			local frames, settings = NewWindows(before)
 			if #frames > 0 then
-				watching = { e = e, frames = frames, out = {}, seen = {}, started = GetTime() }
-				Print("reading " .. e.label .. "'s window. Click through its tabs and pages, then close it:"
-					.. " Launchpad notes what's on each.")
+				watching = { e = e, frames = frames, out = {}, seen = {}, started = GetTime(), auto = auto }
+				if not auto then
+					Print("reading " .. e.label .. "'s window. Click through its tabs and pages, then close it:"
+						.. " Launchpad notes what's on each.")
+				end
 				WatchTick(watching)
 			elseif settings then
-				Print(e.label .. " opened the game's Settings window: its page there is read already, by itself.")
+				-- its page in the game's Settings window is read by itself
+				if auto then
+					if not settingsWasUp and HideUIPanel then pcall(HideUIPanel, rawget(_G, "SettingsPanel")) end
+					auto.done(nil, "settings")
+				else
+					Print(e.label .. " opened the game's Settings window: its page there is read already, by itself.")
+				end
 			elseif n < 2 then
 				Attempt(n + 1)
+			elseif auto then
+				auto.done(nil, "none")
 			else
 				Print(e.label .. "'s button didn't open a window Launchpad can read. Its options may be under Options > AddOns,"
 					.. " which is read by itself.")
@@ -468,6 +511,10 @@ end
 
 function L.ReadOptions(e)
 	if not e then return end
+	if all then
+		Print("Read all is running: click Read all again to stop it first")
+		return
+	end
 	local r = RecipeFor(e)
 	if r then return L.RunScan(r.addon) end
 	if watching and watching.e.key == e.key then return L.StopWatch() end
@@ -494,6 +541,96 @@ function L.OptionsState(e)
 	local key, n = L.Watching()
 	if key == e.key then return "reading", n end
 	return L.WatchState(e)
+end
+
+-- ---------------------------------------------------------------------------
+-- Read all: every addon in the menu, one after another. An addon with a recipe
+-- gets its full scan (unless that's up to date already); the rest are opened,
+-- read for a moment and closed again.
+-- ---------------------------------------------------------------------------
+local NextOfAll
+
+function L.ReadingAll()
+	return all ~= nil
+end
+
+local function FinishAll(why)
+	local a = all
+	if not a then return end
+	all = nil
+	local msg = (why and ("Read all stopped (" .. why .. "): ") or "Read all done: ")
+		.. a.read .. " addon" .. (a.read == 1 and "" or "s") .. " read, " .. a.labels .. " options listed."
+	if #a.none > 0 then
+		local names = {}
+		for i = 1, math.min(#a.none, 10) do names[i] = a.none[i] end
+		msg = msg .. " No window to read for " .. table.concat(names, ", ") .. (#a.none > 10 and (" and " .. (#a.none - 10) .. " more") or "")
+			.. ": options under Options > AddOns are read by themselves."
+	end
+	Print(msg)
+	L.Changed()
+end
+
+NextOfAll = function()
+	local a = all
+	if not a then return end
+	if InCombatLockdown() then return FinishAll("a fight started") end
+	a.i = a.i + 1
+	local e = a.list[a.i]
+	if not e then return FinishAll() end
+	local function count(n)
+		if n and n > 0 then
+			a.read, a.labels = a.read + 1, a.labels + n
+		else
+			a.none[#a.none + 1] = e.label
+		end
+	end
+	local r = RecipeFor(e)
+	if r then
+		local state, n = L.ScanState(r.addon)
+		if state == "current" or not Can(r) or not L.RunScan(r.addon) then
+			if state == "current" then count(n) end
+			return C_Timer.After(0, NextOfAll)
+		end
+		-- its scan runs by itself: go on when it has finished
+		local function wait()
+			if all ~= a then return end
+			if L.ScanRunning() then return C_Timer.After(0.5, wait) end
+			count(select(2, L.ScanState(r.addon)))
+			NextOfAll()
+		end
+		return C_Timer.After(0.5, wait)
+	end
+	local started = L.RunWatch(e, { done = function(n, why)
+		if all ~= a then return end
+		if why == "a fight started" then return FinishAll(why) end
+		count(n)
+		C_Timer.After(0.3, NextOfAll)
+	end })
+	if not started then FinishAll("couldn't open " .. e.label) end
+end
+
+-- the Read all button: start, or stop when it's running
+function L.ReadAll()
+	if all then
+		if watching then
+			watching.auto = { done = function() end }
+			L.StopWatch()
+		end
+		return FinishAll("you stopped it")
+	end
+	if not L.db then return end
+	if running or watching then
+		Print("a read is under way already: try again when it has finished")
+		return
+	end
+	if InCombatLockdown() then
+		Print("Read all has to wait until you're out of combat")
+		return
+	end
+	all = { list = L.Entries(), i = 0, read = 0, labels = 0, none = {} }
+	Print("reading every addon's options: each one opens for a moment and closes again. It takes about "
+		.. math.max(5, math.floor(#all.list * 1.6 / 5 + 0.5) * 5) .. " seconds. Click Read all again to stop.")
+	NextOfAll()
 end
 
 -- ---------------------------------------------------------------------------

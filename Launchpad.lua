@@ -1574,6 +1574,9 @@ local function SetupUI()
 		icon = L.ICON, pos = function() return db.panelPos end, build = Build,
 		buttons = {
 			{ text = "Open menu", width = 90, onClick = function() L.ShowMenu("click") end, tip = "The start menu" },
+			{ text = "Read all options", width = 120, confirm = true, onClick = function() L.ReadAll() end,
+				tip = "Reads every addon's options for the search, one after another: each addon opens for a moment and"
+					.. " closes again. Click twice to start. Click again while it runs to stop it." },
 		},
 	})
 	L.minimap = LSP:NewMinimapButton(ADDON_NAME, {
@@ -1727,6 +1730,8 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		L.ShowSetup()
 	elseif cmd == "scan" then
 		L.ScanCommand(rest)
+	elseif cmd == "read" and rest:lower() == "all" then
+		L.ReadAll()
 	elseif cmd == "read" then
 		local e = L.Find(rest)
 		if e then
@@ -1800,7 +1805,7 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		Print("/launchpad: open the menu  |  /launchpad options  |  /launchpad key: pick the key that opens it"
 			.. "  |  /launchpad pin|unpin <addon>  |  /launchpad keep <addon>")
 		print("  /launchpad scan [addon]: read an addon's own options window so the search can list them"
-			.. "  |  /launchpad read <addon>: open any addon and read what's on its window")
+			.. "  |  /launchpad read <addon>: open any addon and read what's on its window  |  /launchpad read all")
 		print("  /launchpad gear <set>: put a gear set on  |  /launchpad spec [1|2]: switch talents (no number: the other group)"
 			.. "  - both work in macros, /lpad for short")
 		print("  /launchpad buttons: hide or show the other minimap buttons  |  /launchpad minimap: Launchpad's own button"

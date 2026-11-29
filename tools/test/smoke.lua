@@ -796,4 +796,41 @@ L.ClickedColumn = realColumn
 check(L.ClickedColumn(nil) == nil, "(no table, no column)")
 L.panel:Hide()
 
+section("read all: every addon in turn")
+db.windows, CLICKS, PRINTED = {}, {}, {}
+SlashCmdList.LAUNCHPAD("read all")
+check(L.ReadingAll() and printed("reading every addon's options"), "Read all starts and says what it's doing")
+for _ = 1, 40 do
+    FlushTimers()
+    if not L.ReadingAll() then break end
+end
+check(not L.ReadingAll() and printed("Read all done: 1 addon read, 2 options listed"), "it goes through every addon and sums up",
+    PRINTED[#PRINTED])
+check(db.windows["dbi:DBM"] and #db.windows["dbi:DBM"].t == 2 and not dbmWin:IsShown(), "DBM's window was opened, read and closed again")
+check(printed("No window to read for Bazaar, Questie, Tiny"), "and it names the addons that opened no window", PRINTED[#PRINTED])
+local bazaarClicks = 0
+for _, c in ipairs(CLICKS) do if c:find("^Bazaar:") then bazaarClicks = bazaarClicks + 1 end end
+check(bazaarClicks == 2, "a button that opens no window is clicked twice, so a switch ends as it began", bazaarClicks)
+check(not L.Watching() and not L.ScanRunning(), "nothing is left running")
+-- a read by hand adds to what Read all found
+Says(NewObj("Frame", nil, dbmWin), "A setting on its second tab")
+L.ReadOptions(dbm)
+FlushTimers()
+dbmWin:Hide()
+FlushTimers()
+check(#db.windows["dbi:DBM"].t == 3, "a read by hand afterwards adds to it", #db.windows["dbi:DBM"].t)
+-- stopping part way, and combat
+PRINTED = {}
+L.ReadAll()
+L.ReadAll()
+check(not L.ReadingAll() and printed("Read all stopped %(you stopped it%)"), "Read all again stops it")
+FlushTimers()
+dbmWin:Hide()
+tiny:Hide()
+COMBAT = true
+PRINTED = {}
+L.ReadAll()
+check(not L.ReadingAll() and printed("has to wait until you're out of combat"), "and it won't start in combat")
+COMBAT = false
+
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

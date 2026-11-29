@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+- **Read all options.** A button at the bottom of Launchpad's settings (and `/launchpad read all`) goes through every addon in the menu: it opens the addon, reads its window for a moment, closes it and moves on, then says how many addons and options it read. Click it again while it runs to stop. It won't start in combat and stops if a fight starts.
+  - An addon with a recipe (EllesmereUI) gets its full scan, unless its listing is already up to date.
+  - It reads only what each window opens on. For an addon with tabs, its own Options cell still reads the rest as you click through them.
+  - An addon's button that opens no window is clicked a second time, so one that switches something is switched back.
+- Reading an addon again now adds to what was read before for the same version, so a read by hand and Read all build on each other. Right-click an Options cell to start that addon afresh.
+
 ## 0.13.0
 - **Every addon in the settings table has an Options cell.** The "Your minimap icons" table now has three cells to click per addon: Menu (pin it), Minimap (keep its own button) and Options (read its options for the search). The Options cell shows "read", "reading 12" or "42 listed".
 - **Reading any addon's window.** For an addon without a recipe, the Options cell opens the addon as its minimap button would and reads the window that appears. It keeps reading while the window is open, so click through its tabs and pages, then close it. What it read is kept with the addon's version and listed in the search under "<Addon> settings". A result opens the addon (it can't jump to the page: Launchpad doesn't know how that window is worked).

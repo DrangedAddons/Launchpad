@@ -24,7 +24,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - `/launchpad pin <addon>`, `/launchpad unpin <addon>`, `/launchpad keep <addon>` (keeps or hides its own minimap button).
 - `/launchpad gear <set>` puts a gear set on. `/launchpad spec [1|2]` switches talents; with no number, to the other group. Both work in macros.
 - `/launchpad buttons` hides or shows the other minimap buttons. `/launchpad minimap` hides or shows Launchpad's own.
-- `/launchpad scan [addon]` reads an addon's own options window so the search can list its options. `/launchpad read <addon>` opens any addon and reads what's on its window.
+- `/launchpad scan [addon]` reads an addon's own options window so the search can list its options. `/launchpad read <addon>` opens any addon and reads what's on its window. `/launchpad read all` (or Read all options in the settings) does every addon in turn.
 - `/launchpad winkey` opens the menu on the Windows key, if the game sees that key. `/launchpad keytest` names every key you press for 15 seconds so you can check.
 - Drag the menu by its footer or an empty part to move it; it opens there from then on.
 - `/launchpad reset` puts the settings window back and sends the menu back to its minimap button. `/launchpad debug` prints what it found.
