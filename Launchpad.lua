@@ -1661,9 +1661,9 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		for i, o in ipairs(owners) do owners[i] = o .. " " .. byOwner[o] end
 		print("  links: " .. (#owners > 0 and table.concat(owners, ", ") or "none") .. (custom > 0 and (", yours " .. custom) or ""))
 		if L.SettingsCounts then
-			local game, pages, ace, eui, listening = L.SettingsCounts()
-			print("  settings search: game " .. game .. ", addon pages " .. pages .. ", Ace3 options " .. ace .. ", EllesmereUI "
-				.. (listening and (eui .. " built so far") or "not found"))
+			local game, pages, text, ace = L.SettingsCounts()
+			print("  settings search: game " .. game .. ", addon pages " .. pages .. ", text read off pages " .. text
+				.. ", Ace3 options " .. ace)
 		end
 		for _, e in ipairs(L.Entries()) do
 			local f = e.button

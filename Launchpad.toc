@@ -2,7 +2,7 @@
 ## Title: Launchpad
 ## Notes: A start menu for your addons, the game's windows, gear sets and talents: one button (or a key) opens every addon by icon and name with pins and search, tiles for the character, spellbook, map and the rest, and a click to swap gear or dual spec.
 ## Author: Matt, Dranged
-## Version: 0.9.0
+## Version: 0.10.0
 ## X-DrangedAddons-Games: _forever_
 ## IconTexture: Interface\Icons\INV_Misc_Rune_06
 ## SavedVariables: LaunchpadDB

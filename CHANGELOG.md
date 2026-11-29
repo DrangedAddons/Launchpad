@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0
+- **Settings search reads every addon the same way, with nothing addon-specific.** The EllesmereUI listener is gone, and so is the "Search EllesmereUI for..." row that showed on every search.
+- **Reads the text off each addon's own settings page.** A page under Options > AddOns that an addon draws itself used to be found by its name only. Launchpad now reads the labels on it (tick boxes, buttons, headings), so "casts" finds "Warn below five casts" on CastCount's page, and a click opens the page.
+  - A page that only draws itself when first opened is read once it has been. What was read is remembered for that version of the addon, so it's known from then on, and read afresh when the addon updates.
+  - Pages are read when an addon loads, and again about once a minute while you search.
+- EllesmereUI's own options are no longer listed. They live in its own window, which draws nothing until you open a page, and it has no public list of them, so there's nothing for a general read to see. Its minimap entry and its Options > AddOns page are still found.
+
 ## 0.9.0
 - **Shift-click into the search.** With the menu open, shift-click an item in your bags, a link in chat, a quest in the quest log, or anything else that would link to chat: its name goes into the search box and the results follow. The menu stays open for a shift-click outside it.
   - While a chat box has the keyboard, the link goes to chat as usual.

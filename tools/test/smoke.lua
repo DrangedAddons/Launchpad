@@ -362,52 +362,48 @@ check(Results():find("^#GAME SETTINGS %[6 of 10%], Nameplates %(Options%), Namep
 Pick("+4 more")
 check(LaunchpadMenu:IsShown() and Results():find("#GAME SETTINGS %[10%]") and Results():find("Nameplate option 9"),
     "which lists the rest", Results())
--- EllesmereUI: the options it registers with its own search, as its pages are built
-local euiNav, euiShown, euiBoxText
-EllesmereUI = {
-    _RegisterSearchEntry = function(label, labelLoc, tooltip, module, page, section)
-        if not label or label == "" then return end
-        -- ctx as EllesmereUI makes it: a run of lower-case search words, not something to show
-        return { label = label, tooltip = tooltip, module = module, page = page, section = section,
-            ctx = "resource bars swing timer layout row height bars weapon main hand off hand ranged" }
-    end,
-    GetModuleTitle = function(_, module) return module == "EllesmereUIResourceBars" and "Resource Bars" or nil end,
-    NavigateToElementSettings = function(_, module, page, section, _, glow)
-        euiNav = module .. "/" .. page .. "/" .. tostring(section) .. "/" .. tostring(glow)
-    end,
-    Show = function() euiShown = true end,
-    _sidebarSearchBox = { SetText = function(_, t) euiBoxText = t end },
-}
-Search("swing")
-check(Results():find("#ELLESMEREUI SETTINGS %[1%], Search EllesmereUI for \"swing\", #ATTUNE"),
-    "with EllesmereUI loaded there's a row that hands the text to its own search", Results())
-Pick("Search EllesmereUI for \"swing\"")
-FlushTimers()
-check(euiShown and euiBoxText == "swing", "which opens EllesmereUI and types it there", euiBoxText)
--- its pages being built (it calls its register function for each option)
-EllesmereUI._RegisterSearchEntry("Enable Swing Timer", nil, "Shows the bars.", "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
-EllesmereUI._RegisterSearchEntry("Row Height", nil, nil, "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
-EllesmereUI._RegisterSearchEntry("", nil, nil, "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
-Search("swing")
-check(Results():find("#GAME SETTINGS %[1%], Enable Swing Timer %(Combat > Advanced%), #ELLESMEREUI SETTINGS %[3%], "
-    .. "Enable Swing Timer %(Resource Bars > Swing Timer > Layout%), Row Height %(Resource Bars > Swing Timer > Layout%), Search EllesmereUI"),
-    "options EllesmereUI has built are listed, right after the game's, with the page they're on", Results())
--- a long note never crowds the name out of the row or runs past it
-check(LaunchpadMenu.slots[1]:GetWidth() > 200, "(the mock knows how wide a row is)", LaunchpadMenu.slots[1]:GetWidth())
-for _, s in ipairs(LaunchpadMenu.slots) do
-    if s:IsShown() and s.note:IsShown() then
-        local room = s:GetWidth() - 73
-        local name = math.min(#s.text:GetText() * 7, room)
-        check(s.note:GetWidth() <= math.max(room - name, room * 0.4) + 0.5 and s.note:GetWidth() <= room,
-            "the note beside " .. s.text:GetText() .. " leaves the name its room", s.note:GetWidth() .. " of " .. room)
-    end
+-- an addon's own settings page (the addon draws it): Launchpad reads the text off it
+local page = NewObj("Frame", nil, UIParent)
+local function Says(parent, text)
+    local fs = NewObj("FontString", nil, parent, true)
+    fs._text = text
+    return fs
 end
-local euiRow
-for _, s in ipairs(LaunchpadMenu.slots) do
-    if s:IsShown() and s.text:IsShown() and s.text:GetText() == "Enable Swing Timer" and s.note:GetText():find("Resource Bars") then euiRow = s end
-end
-euiRow._scripts.OnClick(euiRow, "LeftButton")
-check(euiNav == "EllesmereUIResourceBars/Swing Timer/LAYOUT/Enable Swing Timer", "and open EllesmereUI on that row", euiNav)
+Says(page, "CastCount")                                     -- the page's own title: not a result
+Says(page, "|cffffd100Show casts left on the mana bar|r")
+Says(page, "12")                                            -- a value
+Says(page, "x")                                             -- too short to be a label
+local tick = NewObj("CheckButton", nil, page)
+Says(tick, "Warn below five casts")
+local castcount = Category(50, "CastCount", 2)
+castcount.layout = { IsVerticalLayout = function() return false end, GetFrame = function() return page end }
+rawset(SettingsPanel, "GetAllCategories", function() return { combat, wim, canvas, plates, castcount } end)
+FireEvent("ADDON_LOADED", "CastCount")
+Search("casts")
+check(Results():find("#CASTCOUNT SETTINGS [2], Show casts left on the mana bar (CastCount), Warn below five casts (CastCount)", 1, true) ~= nil,
+    "the labels on a page an addon draws itself are found, colour codes and values left out", Results())
+Pick("Warn below five casts")
+check(openedTo == "50:nil", "and open that page", openedTo)
+check(db.pageText.CastCount and db.pageText.CastCount.v == "test" and #db.pageText.CastCount.t == 3, "what was read is kept, with the addon's version")
+-- the next session, before the page has been drawn again
+page._regions, page._children = {}, {}
+FireEvent("ADDON_LOADED", "Whatever")
+Search("casts")
+check(Results():find("#CASTCOUNT SETTINGS %[2%]"), "a page not drawn yet is still known from last time", Results())
+-- drawn later, with something new on it: read again after a while, with no event to say so
+Says(page, "Show casts as a number")
+NOW = NOW + 61
+Search("casts")
+check(Results():find("#CASTCOUNT SETTINGS %[3%]") and Results():find("Show casts as a number"), "pages are read again every minute or so", Results())
+-- the addon updates: what was read from the old version is forgotten
+page._regions = {}
+VERSIONS = { CastCount = "2.0" }
+FireEvent("ADDON_LOADED", "CastCount")
+Search("casts")
+check(not Results():find("CASTCOUNT") and db.pageText.CastCount == nil, "a new version of the addon starts from a fresh read", Results())
+VERSIONS = nil
+Search("swing")
+check(not Results():find("EllesmereUI"), "nothing is offered for an addon that shows no settings to read", Results())
 db.providerOff.Settings = true
 Search("swing")
 check(not Results():find("SETTINGS"), "the settings search can be switched off", Results())
@@ -415,7 +411,7 @@ db.providerOff.Settings = nil
 L.HideMenu()
 PRINTED = {}
 SlashCmdList.LAUNCHPAD("debug")
-check(printed("settings search: game %d+, addon pages %d+, Ace3 options 3, EllesmereUI 2 built so far"), "debug says how much it knows")
+check(printed("settings search: game %d+, addon pages %d+, text read off pages %d+, Ace3 options 3"), "debug says how much it knows")
 
 section("shift-click into the search")
 local function Box() return LaunchpadMenu.search.text:GetText() end

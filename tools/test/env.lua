@@ -68,7 +68,9 @@ end
 C_AddOns = {
     GetNumAddOns = function() return #ADDONS end,
     GetAddOnInfo = function(i) local a = Find(i); if a then return a[1], a[2], a[3] end end,
-    GetAddOnMetadata = function(_, field) if field == "Version" then return "test" end end,
+    GetAddOnMetadata = function(name, field)
+        if field == "Version" then return (VERSIONS and VERSIONS[name]) or "test" end
+    end,
     IsAddOnLoaded = function(n) local a = Find(n); return a and a[4] or false end,
 }
 

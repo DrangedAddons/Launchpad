@@ -1,40 +1,42 @@
 -- Settings in the menu's search: type "swing" and get the options that mention it, from
 -- the game and from your addons, each under its own heading. A click opens that page.
 --
--- There is no one list of every addon's options, so this reads the three places that
--- keep one. Anything new you install is picked up from the same places, with no list of
--- addons kept here:
+-- Nothing here knows any one addon. Every addon is read the same way, from the places an
+-- addon's options can be seen from outside it, as soon as the addon is there:
 --   the game's Settings window   every category, and every setting on a page the game lays
 --                                out itself (all of the game's own, and addons that use the
---                                game's layout). A page an addon draws itself is found by
---                                its name only: the game knows nothing of what's on it.
+--                                game's layout). Opens scrolled to the setting.
+--   an addon's own settings page a page under Options > AddOns that the addon draws itself:
+--                                the game can't say what's on it, so Launchpad reads the text
+--                                off the page (its labels, tick boxes, buttons). A page that
+--                                only draws itself when first opened is read once it has
+--                                been; what was read is kept (per addon version) so it's
+--                                known from then on. Opens the page.
 --   Ace3 (AceConfig)             every addon that registers an options table: its groups
 --                                and options, by name. Opens the Ace window on that group.
---   EllesmereUI                  it has no public list, but every option it builds goes
---                                through one function. Launchpad listens there, so it knows
---                                the pages EllesmereUI has built so far this session;
---                                EllesmereUI builds the rest when its own search box is
---                                used. One result always hands your text to that search.
--- An addon with its own hand-made settings window (no Ace, no game layout) can't be read;
--- it can add results itself with Launchpad.AddSearchProvider.
+-- An addon that keeps its options in a window of its own, outside the game's Settings and
+-- without Ace3, shows nothing to read until it has drawn them: those can't be listed. It
+-- can add results itself with Launchpad.AddSearchProvider.
 --
--- Everything is read, nothing is written: no fields are set on the game's settings, so
--- its own code isn't tainted. The game's Settings window and EllesmereUI's don't open in
--- combat.
+-- Everything is read, nothing is written and nothing of another addon's is replaced or
+-- hooked. The game's Settings window doesn't open in combat.
 local _, ns = ...
 local L = ns.L
 local Plain = L.Plain
 
 local GEAR = "Interface\\Icons\\INV_Misc_Gear_01"
-local PER_GROUP = 6 -- rows under a heading before its "+N more" row
+local PER_GROUP = 6      -- rows under a heading before its "+N more" row
 local MORE_STEP = 20
-local GAME, PAGES, EUI = "Game settings", "Addon settings pages", "EllesmereUI settings"
+local REREAD = 60        -- seconds before the pages are read again (one may have been drawn since)
+local PAGE_TEXTS = 150   -- pieces of text kept from one page
+local PAGE_OBJECTS = 4000 -- frames and regions looked at on one page
+local GAME, PAGES = "Game settings", "Addon settings pages"
 local UI_NAME = "Launchpad-1.0" -- the name Ace is asked under
 
--- the game's and Ace's entries: { label, hay (lower-case text to search), group, note, tip, icon, open }
+-- entries: { label, hay (lower-case text to search), group, note, tip, icon, page, app, open }
 local index
-local stale = true
-local counts = { game = 0, pages = 0, ace = 0 }
+local stale, builtAt = true, 0
+local counts = { game = 0, pages = 0, text = 0, ace = 0 }
 
 local function Lower(...)
 	local t = {}
@@ -51,6 +53,72 @@ local function Call(obj, method, ...)
 	local ok, a = pcall(fn, obj, ...)
 	if ok then return a end
 	return nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Reading the text off a page an addon draws itself
+-- ---------------------------------------------------------------------------
+-- a label worth finding: a few words with a letter in them (not a number, a value or a paragraph)
+local function Label(text)
+	if type(text) ~= "string" then return nil end
+	if issecretvalue and issecretvalue(text) then return nil end
+	local ok, s = pcall(Plain, text)
+	if not ok or type(s) ~= "string" then return nil end
+	s = s:gsub("%s+", " ")
+	if #s < 3 or #s > 60 or not s:find("%a%a") then return nil end
+	return s
+end
+
+-- every piece of text on the frame and the frames inside it, in the order found
+local function ReadFrame(frame, out, seen, state, depth)
+	if type(frame) ~= "table" or depth > 12 or state.objects > PAGE_OBJECTS or #out >= PAGE_TEXTS then return end
+	if frame.IsForbidden and frame:IsForbidden() then return end
+	state.objects = state.objects + 1
+	local function take(text)
+		local s = Label(text)
+		if s and not seen[s:lower()] and #out < PAGE_TEXTS then
+			seen[s:lower()] = true
+			out[#out + 1] = s
+		end
+	end
+	if type(frame.GetRegions) == "function" then
+		local ok, regions = pcall(function() return { frame:GetRegions() } end)
+		for _, r in ipairs(ok and regions or {}) do
+			state.objects = state.objects + 1
+			if type(r) == "table" and Call(r, "GetObjectType") == "FontString" then take(Call(r, "GetText")) end
+		end
+	end
+	if type(frame.GetChildren) == "function" then
+		local ok, children = pcall(function() return { frame:GetChildren() } end)
+		for _, child in ipairs(ok and children or {}) do
+			ReadFrame(child, out, seen, state, depth + 1)
+		end
+	end
+end
+
+-- The text of a page: what's on it now, then what was read before (this version of the addon)
+-- and isn't drawn at the moment. Kept in LaunchpadDB.pageText.
+local function PageText(frame, key, addon)
+	local db = L.db
+	local fresh, seen = {}, {}
+	pcall(ReadFrame, frame, fresh, seen, { objects = 0 }, 1)
+	if not db then return fresh end
+	db.pageText = type(db.pageText) == "table" and db.pageText or {}
+	local version = ""
+	if C_AddOns and C_AddOns.GetAddOnMetadata then
+		local ok, v = pcall(C_AddOns.GetAddOnMetadata, addon, "Version")
+		if ok and type(v) == "string" then version = v end
+	end
+	local kept = db.pageText[key]
+	if type(kept) ~= "table" or kept.v ~= version or type(kept.t) ~= "table" then kept = { v = version, t = {} } end
+	for _, s in ipairs(kept.t) do
+		if type(s) == "string" and not seen[s:lower()] and #fresh < PAGE_TEXTS then
+			seen[s:lower()] = true
+			fresh[#fresh + 1] = s
+		end
+	end
+	if #fresh > 0 then db.pageText[key] = { v = version, t = fresh } else db.pageText[key] = nil end
+	return fresh
 end
 
 -- ---------------------------------------------------------------------------
@@ -91,9 +159,9 @@ local function AddCategory(panel, cat, parents, top, depth)
 		open = function() OpenCategory(id) end,
 	}
 	if addon then counts.pages = counts.pages + 1 else counts.game = counts.game + 1 end
-	-- its settings, where the game lays the page out (an addon's own canvas has none to read)
 	local layout = Call(panel, "GetLayout", cat)
 	if type(layout) == "table" and Call(layout, "IsVerticalLayout") and type(layout.EnumerateInitializers) == "function" then
+		-- its settings, where the game lays the page out
 		pcall(function()
 			for _, init in layout:EnumerateInitializers() do
 				local label = Call(init, "GetName")
@@ -113,6 +181,22 @@ local function AddCategory(panel, cat, parents, top, depth)
 				end
 			end
 		end)
+	elseif type(layout) == "table" then
+		-- a page its addon draws itself: the text on it
+		local frame = Call(layout, "GetFrame")
+		if type(frame) == "table" then
+			local lowerName = name:lower()
+			for _, text in ipairs(PageText(frame, where, top)) do
+				if text:lower() ~= lowerName then
+					index[#index + 1] = {
+						label = text, hay = Lower(text, where), icon = GEAR, app = top,
+						group = (addon and top or "Game") .. " settings", note = where,
+						open = function() OpenCategory(id) end,
+					}
+					counts.text = counts.text + 1
+				end
+			end
+		end
 	end
 	local subs = Call(cat, "GetSubcategories")
 	for _, sub in ipairs(type(subs) == "table" and subs or {}) do
@@ -195,7 +279,7 @@ local function AddAceGroup(app, title, root, group, handler, keys, path, pages, 
 						for i, p in ipairs(pages) do subPages[i] = p end
 						subPages[#subPages + 1] = name
 						index[#index + 1] = { label = name, hay = Lower(name, where), group = title .. " settings", note = where,
-							app = app, open = function() OpenAce(app, subPath) end }
+							app = app, page = true, open = function() OpenAce(app, subPath) end }
 						counts.ace = counts.ace + 1
 					end
 					AddAceGroup(app, title, root, opt, h, subKeys, subPath, subPages, seen, depth + 1)
@@ -232,94 +316,15 @@ local function ReadAce()
 end
 
 local function BuildIndex()
-	index, stale = {}, false
-	counts.game, counts.pages, counts.ace = 0, 0, 0
+	index, stale, builtAt = {}, false, GetTime()
+	counts.game, counts.pages, counts.text, counts.ace = 0, 0, 0, 0
 	pcall(ReadGame)
 	pcall(ReadAce)
 end
 
--- ---------------------------------------------------------------------------
--- EllesmereUI: the entries its own search registers, as they're built
--- ---------------------------------------------------------------------------
-local euiEntries, euiSeen, euiWrapped = {}, {}, false
-
-local function Ellesmere()
-	local eui = rawget(_G, "EllesmereUI")
-	return type(eui) == "table" and eui or nil
-end
-
-local function ListenToEllesmere()
-	local eui = Ellesmere()
-	if euiWrapped or not eui or type(eui._RegisterSearchEntry) ~= "function" then return end
-	euiWrapped = true
-	local register = eui._RegisterSearchEntry
-	-- the same call, passed straight through; Launchpad only notes what comes back
-	eui._RegisterSearchEntry = function(...)
-		local entry = register(...)
-		if type(entry) == "table" and not euiSeen[entry] and type(entry.label) == "string" then
-			euiSeen[entry] = true
-			euiEntries[#euiEntries + 1] = entry
-		end
-		return entry
-	end
-end
-
--- where an entry lives, to read: "Unit Frames > Main Frames > Portrait"
--- (its own ctx field is a run of lower-case search words, not a path)
-local function TitleCase(s)
-	return (tostring(s):lower():gsub("(%a)([%w']*)", function(a, rest) return a:upper() .. rest end))
-end
-
-local function EllesmerePath(eui, entry)
-	local title = Call(eui, "GetModuleTitle", entry.module)
-	if type(title) ~= "string" or title == "" then title = tostring(entry.module or ""):gsub("^EllesmereUI", "") end
-	local parts = {}
-	for _, part in ipairs({ title, entry.page, entry.section and TitleCase(entry.section) }) do
-		if type(part) == "string" and part ~= "" then parts[#parts + 1] = Plain(part) end
-	end
-	return table.concat(parts, " > ")
-end
-
-local function OpenEllesmere(entry)
-	local eui = Ellesmere()
-	if not eui then return end
-	if InCombatLockdown() then
-		L.Print("EllesmereUI's settings open out of combat")
-		return
-	end
-	if entry.section and type(eui.NavigateToElementSettings) == "function" then
-		-- as its own search jumps: the page, its selector put back, the row glowing
-		local preSelect
-		if type(entry.selectorSetter) == "function" and entry.selectorKey ~= nil then
-			preSelect = function() entry.selectorSetter(entry.selectorKey) end
-		end
-		local glow = entry.label
-		if entry.host or entry.cogTitle then glow = (entry.host ~= "" and entry.host) or nil end
-		pcall(eui.NavigateToElementSettings, eui, entry.module, entry.page, entry.section, preSelect, glow)
-	elseif type(eui.ShowModule) == "function" then
-		pcall(eui.ShowModule, eui, entry.module)
-		C_Timer.After(0.2, function()
-			if type(eui.SelectPage) == "function" then pcall(eui.SelectPage, eui, entry.page) end
-		end)
-	end
-end
-
--- hand the text to EllesmereUI's own search box: it builds its whole index for that
-local function SearchInEllesmere(text)
-	local eui = Ellesmere()
-	if not eui or type(eui.Show) ~= "function" then return end
-	if InCombatLockdown() then
-		L.Print("EllesmereUI's settings open out of combat")
-		return
-	end
-	pcall(eui.Show, eui)
-	C_Timer.After(0.3, function()
-		local box = eui._sidebarSearchBox
-		if type(box) == "table" and type(box.SetText) == "function" then
-			if type(box.SetFocus) == "function" then pcall(box.SetFocus, box) end
-			pcall(box.SetText, box, text)
-		end
-	end)
+-- read again after an addon has loaded, and every so often: a page may have been drawn since
+local function Fresh()
+	if not index or stale or GetTime() - builtAt > REREAD then BuildIndex() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -340,35 +345,26 @@ end
 
 local function GroupRank(group)
 	if group == GAME then return "1" end
-	if group == EUI then return "2" end
 	if group == PAGES then return "9" end
 	return "5" .. group:lower()
 end
 
 local function Search(query, more)
-	ListenToEllesmere()
-	if not index or stale then BuildIndex() end
+	Fresh()
 	local q = Plain(query):lower()
 	local words = {}
 	for w in q:gmatch("%S+") do words[#words + 1] = w end
 	if #words == 0 then return {} end
 
 	local found = {}
-	local function take(e, label, hay, group, note, tip, open, icon)
-		local score = Score(label:lower(), hay, q, words)
+	for _, e in ipairs(index) do
+		local score = Score(e.label:lower(), e.hay, q, words)
 		if score then
-			found[#found + 1] = { label = label, note = note, tip = tip, group = group, open = open, icon = icon or GEAR,
-				addon = e and e.app,
+			found[#found + 1] = { label = e.label, note = e.note, tip = e.tip, group = e.group, open = e.open,
+				icon = e.icon or GEAR, addon = e.app,
 				-- by heading, then how well it matches, a whole page before the options on it, then A-Z
-				key = GroupRank(group) .. "\1" .. score .. "\1" .. ((e and e.page) and "0" or "1") .. "\1" .. label:lower() }
+				key = GroupRank(e.group) .. "\1" .. score .. "\1" .. (e.page and "0" or "1") .. "\1" .. e.label:lower() }
 		end
-	end
-	for _, e in ipairs(index) do take(e, e.label, e.hay, e.group, e.note, e.tip, e.open, e.icon) end
-	local eui = Ellesmere()
-	for _, e in ipairs(euiEntries) do
-		local where = EllesmerePath(eui, e)
-		take(nil, e.labelLoc or e.label, Lower(e.label, e.labelLoc, e.tooltip, e.ctx, where), EUI, where, e.tooltip,
-			function() OpenEllesmere(e) end)
 	end
 	table.sort(found, function(a, b) return a.key < b.key end)
 
@@ -393,15 +389,7 @@ local function Search(query, more)
 				group = group, icon = GEAR, last = true }
 		end
 	end
-	-- EllesmereUI's own search knows pages Launchpad hasn't seen built yet
-	if eui and type(eui.Show) == "function" then
-		if not shown[EUI] then order[#order + 1] = EUI end
-		out[#out + 1] = { label = "Search EllesmereUI for \"" .. Plain(query) .. "\"", group = EUI,
-			icon = GEAR, last = true, handOff = true, open = function() SearchInEllesmere(Plain(query)) end }
-	end
-	-- headings in their order (game, EllesmereUI, each addon, addon pages), each one's rows as
-	-- sorted, its "more" and hand-off rows last
-	table.sort(order, function(a, b) return GroupRank(a) < GroupRank(b) end)
+	-- headings in their order (the game, each addon, addon pages), each one's rows as sorted, its "more" row last
 	local rank = {}
 	for i, group in ipairs(order) do rank[group] = i end
 	for i, r in ipairs(out) do r.seq = rank[r.group] * 100000 + (r.last and 50000 or 0) + i end
@@ -427,30 +415,26 @@ local function Tip(r, tt)
 	end
 	if r.note and r.note ~= "" then tt:AddLine(r.note, 0.6, 0.6, 0.6) end
 	if r.tip and r.tip ~= "" then tt:AddLine(r.tip, 0.8, 0.8, 0.8, true) end
-	tt:AddLine(r.handOff and "|cffffd100Click|r to open EllesmereUI and search there"
-		or "|cffffd100Click|r to open that page (out of combat)", 0.8, 0.8, 0.8)
+	tt:AddLine("|cffffd100Click|r to open that page (out of combat)", 0.8, 0.8, 0.8)
 end
 
 L.AddSearchProvider({
 	name = "Settings", label = "game and addon settings", order = 10,
-	tip = "Options by name, from the game's Settings window, addons built on Ace3, and EllesmereUI. A result opens that page.",
+	tip = "Options by name: the game's Settings window, the text on each addon's own settings page, and addons built on Ace3."
+		.. " A result opens that page.",
 	Search = Search,
 	Open = function(r) if r.open then r.open() end end,
 	Icon = Icon, Tip = Tip,
 })
 
--- how much is known, for /launchpad debug
+-- how much is known, for /launchpad debug: the game's settings, addon pages, text read off pages, Ace3 options
 function L.SettingsCounts()
-	ListenToEllesmere()
-	if not index or stale then BuildIndex() end
-	return counts.game, counts.pages, counts.ace, #euiEntries, euiWrapped
+	Fresh()
+	return counts.game, counts.pages, counts.text, counts.ace
 end
 
 -- an addon that has just loaded may bring settings: read them again at the next search
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function(_, event)
-	stale = true
-	if event == "PLAYER_LOGIN" then ListenToEllesmere() end
-end)
+ev:SetScript("OnEvent", function() stale = true end)
