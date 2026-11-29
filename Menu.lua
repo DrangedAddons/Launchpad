@@ -1038,7 +1038,9 @@ local function CreateMenu()
 	menu:SetScript("OnEvent", function(self, event)
 		if event == "GLOBAL_MOUSE_DOWN" then
 			local start = L.StartButton()
-			if not self:IsMouseOver() and not (start and start:IsMouseOver()) then self:Hide() end
+			-- a long jump list hangs outside the menu: a click on it is still a click inside
+			local onJump = flyout and flyout:IsShown() and flyout:IsMouseOver()
+			if not self:IsMouseOver() and not onJump and not (start and start:IsMouseOver()) then self:Hide() end
 		elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
 			fighting = event == "PLAYER_REGEN_DISABLED"
 			-- the secure buttons hide themselves as a fight starts (a state driver), and the
@@ -1311,8 +1313,8 @@ function L.ShowMenu(how, anchor)
 	if not menu then CreateMenu() end
 	-- hand-made buttons found since the last look get tidied away too
 	L.ApplyButtons()
-	-- the slash commands links run: addons can add commands at any time
-	L.SlashMap(true)
+	-- the slash commands links run: read again when an addon has loaded since the last look
+	if L.slashStale then L.SlashMap(true) end
 	offset, selected, query, swallowChar = 0, nil, "", false
 	-- other addons' results may have changed since the menu was last open
 	providerCache, pendingQuery = {}, nil

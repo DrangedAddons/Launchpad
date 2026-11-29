@@ -24,7 +24,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - `/launchpad winkey` opens the menu on the Windows key, if the game sees that key. `/launchpad keytest` names every key you press for 15 seconds so you can check.
 - `/launchpad reset` puts the settings window back. `/launchpad debug` prints what it found.
 
-Settings are account-wide.
+Settings are account-wide, except which gear set each talent group wears: that's per character.
 
 ## For other addons
 ```lua
@@ -33,6 +33,10 @@ Launchpad.AddLinks("MyAddon", {
     { label = "Options", command = "/myaddon config", words = "settings" },
     { label = "Reset", run = function() MyAddon.Reset() end },
 })
+
+-- for an addon that manages minimap buttons itself, by LibDBIcon name
+Launchpad.HidesButton("MyAddon")        -- true while Launchpad is hiding that button
+Launchpad.KeepButton("MyAddon", true)   -- keep it on the minimap (false: collect it again)
 
 -- results from your own search (asked after three letters)
 Launchpad.AddSearchProvider({
@@ -46,6 +50,7 @@ Launchpad.AddSearchProvider({
 ```
 
 ## Development
+- `python tools/test/run.py <folder holding lupa>` loads the addon against a small mock of the game's API and runs `tools/test/smoke.lua` (`pip install lupa --target <folder>`). It proves the Lua runs and the logic holds; layout and keys need checking in game.
 - `tools/check.sh` lints both files and runs `tools/test-launchpad.lua`, a scenario test against a mock of the game's API. Both need Matt's AddonDevTools folder (`lint.sh`, `luarun.ps1`, `wowmock.lua`), which isn't in this repo, and the test has his paths written in.
 - `tools/make_icon.py` builds `icon.ico` for the DrangedAddons manager.
 

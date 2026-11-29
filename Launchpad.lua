@@ -47,7 +47,8 @@ local DEFAULTS = {
 	showGame = true,    -- the game's own windows (character, spellbook, map...) as tiles at its top
 }
 
-local db
+local db  -- LaunchpadDB: account-wide
+local cdb -- LaunchpadCharDB: this character's (which gear set each talent group wears)
 function L.Print(msg) print(ACCENT .. "Launchpad|r " .. tostring(msg)) end
 local Print = L.Print
 
@@ -342,15 +343,6 @@ local function SafeHide(f)
 	busy = false
 end
 
-local function HookShow(f)
-	if hooked[f] then return end
-	hooked[f] = true
-	hooksecurefunc(f, "Show", function(self)
-		if busy or not hidden[self] then return end
-		SafeHide(self)
-	end)
-end
-
 -- EllesmereUI Minimap lays out the addon buttons it believes are shown: tell it,
 -- for buttons it already tracks (ones it hasn't seen yet it records as they are)
 local function TellEllesmere(f, shown)
@@ -358,8 +350,39 @@ local function TellEllesmere(f, shown)
 	if type(vis) == "table" and vis[f] ~= nil then vis[f] = shown and true or false end
 end
 
-local function HideButton(f)
-	if not hidden[f] then hidden[f] = { shown = f:IsShown() and true or false } end
+-- a LibDBIcon button's own "hidden" setting (the table its addon registered it with)
+local function OwnHide(f)
+	return (type(f.db) == "table" and f.db.hide) and true or false
+end
+
+-- hidden[f] remembers the button's own setting as Launchpad last saw it. When a hidden button is shown
+-- and that setting has gone from hidden to shown, you turned its button on somewhere else (its addon's
+-- options, a hub's switch): it's a kept button from then on. Any other Show is the addon redrawing its
+-- button, and it stays hidden.
+local function HookShow(f)
+	if hooked[f] then return end
+	hooked[f] = true
+	hooksecurefunc(f, "Show", function(self)
+		local h = hidden[self]
+		if busy or not h then return end
+		if h.ownHide and not OwnHide(self) and h.key and db then
+			hidden[self] = nil
+			db.keep[h.key] = true
+			TellEllesmere(self, true)
+			L.Changed()
+			return
+		end
+		SafeHide(self)
+	end)
+	hooksecurefunc(f, "Hide", function(self)
+		local h = hidden[self]
+		if h and not busy then h.ownHide = OwnHide(self) end
+	end)
+end
+
+local function HideButton(f, key)
+	if not hidden[f] then hidden[f] = { shown = f:IsShown() and true or false, key = key } end
+	hidden[f].ownHide = OwnHide(f)
 	HookShow(f)
 	if f:IsShown() then SafeHide(f) end
 	TellEllesmere(f, false)
@@ -372,7 +395,7 @@ function L.ApplyButtons()
 		local f = e.button
 		if f then
 			if not L.Keeps(e) then
-				HideButton(f)
+				HideButton(f, e.key)
 			elseif hidden[f] then
 				local was = hidden[f].shown
 				hidden[f] = nil
@@ -397,9 +420,23 @@ if DBI and DBI.RegisterCallback then
 	-- an addon making its button after Launchpad loaded (most do, at login)
 	DBI.RegisterCallback(L, "LibDBIcon_IconCreated", function(_, button, name)
 		if name == ADDON_NAME or not db then return end
-		if db.hideButtons and not db.keep["dbi:" .. name] then HideButton(button) end
+		if db.hideButtons and not db.keep["dbi:" .. name] then HideButton(button, "dbi:" .. name) end
 		if L.RefreshMenu then L.RefreshMenu() end
 	end)
+end
+
+-- For addons that manage minimap buttons themselves (a hub's switches), by LibDBIcon name:
+-- is Launchpad hiding this button, and keep it on the minimap (or collect it again).
+function L.HidesButton(name)
+	local b = DBI and DBI.GetMinimapButton and DBI:GetMinimapButton(name)
+	return (b and hidden[b]) and true or false
+end
+
+function L.KeepButton(name, on)
+	if not db or type(name) ~= "string" or name == ADDON_NAME then return end
+	db.keep["dbi:" .. name] = on and true or nil
+	L.ApplyButtons()
+	L.Changed()
 end
 
 -- ---------------------------------------------------------------------------
@@ -443,11 +480,13 @@ function L.GearSets()
 	return list
 end
 
-function L.FindGearSet(name)
+-- a gear set by name, or by part of its name unless exact (a saved link must not pick a different set)
+function L.FindGearSet(name, exact)
 	name = Plain(name):lower()
 	if name == "" then return nil end
 	local sets = L.GearSets()
 	for _, s in ipairs(sets) do if s.label:lower() == name then return s end end
+	if exact then return nil end
 	for _, s in ipairs(sets) do if s.label:lower():find(name, 1, true) then return s end end
 end
 
@@ -598,7 +637,7 @@ function L.ShowActionTip(a, owner, point, rel, x)
 		for _, t in ipairs(a.build and a.build.trees or {}) do
 			tt:AddDoubleLine(t.name, tostring(t.spent), 0.8, 0.8, 0.8, 1, 1, 1)
 		end
-		local wear = db and db.gearFor[a.group]
+		local wear = cdb and cdb.gearFor[a.group]
 		if wear then tt:AddLine("Puts on " .. wear, 0.8, 0.8, 0.8) end
 		if not a.active then tt:AddLine(YELLOW .. "Click|r to switch (a short cast: stand still)", 0.8, 0.8, 0.8) end
 	end
@@ -611,9 +650,9 @@ function L.OnTalentGroup()
 	if not g then return end
 	local was = L.lastGroup
 	L.lastGroup = g
-	if not was or was == g or not db then return end
-	local wear = db.gearFor[g]
-	local set = wear and L.FindGearSet(wear)
+	if not was or was == g or not cdb then return end
+	local wear = cdb.gearFor[g]
+	local set = wear and L.FindGearSet(wear, true)
 	if set then L.EquipSet(set, "your " .. (g == 1 and "Primary" or "Secondary") .. " talents") end
 end
 
@@ -650,8 +689,8 @@ end
 function L.DeleteGearSet(set)
 	local ok, err = pcall(ES.DeleteEquipmentSet, set.setID)
 	if not ok then Print("couldn't delete " .. set.label .. ": " .. tostring(err)) return false end
-	for g, wear in pairs(db.gearFor) do
-		if wear == set.label then db.gearFor[g] = nil end
+	for g, wear in pairs(cdb.gearFor) do
+		if wear == set.label then cdb.gearFor[g] = nil end
 	end
 	Print(set.label .. " deleted")
 	return true
@@ -848,26 +887,36 @@ local BUILTIN_LINKS = {
 }
 local extraLinks = {} -- from other addons: Launchpad.AddLinks
 
--- which slash command runs which handler (lower-case "/bazaar" -> its SlashCmdList key), looked up afresh
--- when the menu opens: addons can add commands at any time
+-- which slash command runs which handler (lower-case "/bazaar" -> its SlashCmdList key), read from the
+-- SLASH_<KEY>n globals. On WoW Forever SlashCmdList can only be indexed by key: walking it with pairs()
+-- finds none of the addons' commands. Walking every global takes a moment, so the menu asks again only
+-- after an addon has loaded (L.slashStale), not each time it opens.
 local slashMap
 function L.SlashMap(refresh)
 	if slashMap and not refresh then return slashMap end
 	slashMap = {}
-	for key in pairs(SlashCmdList) do
-		for i = 1, 10 do
-			local s = _G["SLASH_" .. key .. i]
-			if type(s) == "string" then slashMap[s:lower()] = key end
+	L.slashStale = nil
+	for k, v in pairs(_G) do
+		if type(v) == "string" and type(k) == "string" and k:byte(1) == 83 then -- "S"
+			local key = k:match("^SLASH_(.-)%d+$")
+			if key then slashMap[v:lower()] = key end
 		end
 	end
 	return slashMap
 end
 
+-- the handler behind a command, what follows the command, and the command itself
 local function SlashOf(command)
 	local cmd, rest = tostring(command or ""):match("^%s*(/%S+)%s*(.-)%s*$")
 	if not cmd then return nil end
-	local key = L.SlashMap()[cmd:lower()]
-	return key and SlashCmdList[key], rest or "", cmd
+	-- the game's own lookup holds the commands typed so far, where the client leaves it reachable
+	local hash = rawget(_G, "hash_SlashCmdList")
+	local fn = type(hash) == "table" and hash[cmd:upper()] or nil
+	if type(fn) ~= "function" then
+		local key = L.SlashMap()[cmd:lower()]
+		fn = key and SlashCmdList[key] or nil
+	end
+	return type(fn) == "function" and fn or nil, rest or "", cmd
 end
 
 -- another addon's links: Launchpad.AddLinks("MyAddon", { { label = "Options", command = "/myaddon config", words = "..." } })
@@ -951,6 +1000,8 @@ function L.AddCustomLink(text)
 		end
 	end
 	db.links[#db.links + 1] = { label = label, command = command }
+	-- a command not known yet may have been added since the last look
+	if not SlashOf(command) then L.SlashMap(true) end
 	Print("link added: " .. label .. " runs " .. command .. (SlashOf(command) and "" or " (there's no such command yet: it shows once there is)"))
 	L.Changed()
 	return true
@@ -1248,9 +1299,9 @@ local function Build()
 		for _, s in ipairs(sets) do options[#options + 1] = s.label end
 		for _, t in ipairs(groups) do
 			out[#out + 1] = {
-				label = t.groupName .. " (" .. t.label .. ") wears", choice = db.gearFor[t.group] or NO_SET, options = options,
-				onChange = function(v) db.gearFor[t.group] = (v ~= NO_SET) and v or nil; L.Changed() end,
-				tip = "This gear set goes on whenever you switch to these talents",
+				label = t.groupName .. " (" .. t.label .. ") wears", choice = cdb.gearFor[t.group] or NO_SET, options = options,
+				onChange = function(v) cdb.gearFor[t.group] = (v ~= NO_SET) and v or nil; L.Changed() end,
+				tip = "This gear set goes on whenever you switch to these talents (on this character)",
 			}
 		end
 	end
@@ -1258,15 +1309,15 @@ local function Build()
 		onEnter = function(text) L.NewGearSet(text); L.Changed() end,
 		tip = "Type a name and press Enter: your gear right now becomes a gear set" }
 	if #sets > 0 then
-		local chosen = L.FindGearSet(db.manageSet or "") or sets[1]
+		local chosen = L.FindGearSet(cdb.manageSet or "", true) or sets[1]
 		local options = {}
 		for _, s in ipairs(sets) do options[#options + 1] = s.label end
 		out[#out + 1] = { label = "Gear set", choice = chosen.label, options = options,
-			onChange = function(v) db.manageSet = v end, tip = "The set the two rows below change" }
+			onChange = function(v) cdb.manageSet = v end, tip = "The set the two rows below change" }
 		out[#out + 1] = { label = "  Save what you're wearing into it", confirm = true,
 			onClick = function() L.SaveGearSet(chosen); L.Changed() end, tip = "Click twice: the set becomes the gear you have on" }
 		out[#out + 1] = { label = "  Delete it", confirm = true,
-			onClick = function() L.DeleteGearSet(chosen); db.manageSet = nil; L.Changed() end, tip = "Click twice: the set is gone for good" }
+			onClick = function() L.DeleteGearSet(chosen); cdb.manageSet = nil; L.Changed() end, tip = "Click twice: the set is gone for good" }
 	end
 
 	-- the game's own windows, as tiles at the top of the right-hand column
@@ -1385,6 +1436,8 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		if L.RefreshMenu then L.RefreshMenu() end
 		return
 	end
+	-- an addon that has just loaded may have added slash commands (links run them)
+	if event == "ADDON_LOADED" or event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then L.slashStale = true end
 	if event == "ADDON_LOADED" and arg == ADDON_NAME then
 		LaunchpadDB = LaunchpadDB or {}
 		db = LaunchpadDB
@@ -1393,13 +1446,21 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		end
 		db.keep = type(db.keep) == "table" and db.keep or {}
 		db.pinned = type(db.pinned) == "table" and db.pinned or {}
-		db.gearFor = type(db.gearFor) == "table" and db.gearFor or {} -- talent group -> gear set name
 		db.hideGame = type(db.hideGame) == "table" and db.hideGame or {} -- game window key -> true: not in the menu
 		db.links = type(db.links) == "table" and db.links or {} -- your own links: { label, command }
 		db.providerOff = type(db.providerOff) == "table" and db.providerOff or {} -- other addons' searches turned off
 		db.minimap = db.minimap or {}
 		db.panelPos = db.panelPos or {}
 		L.db = db
+		-- this character's: talent group -> gear set name, and the set the settings window is changing.
+		-- Before 0.6.2 the links were account-wide (db.gearFor): each character starts from a copy of them.
+		LaunchpadCharDB = LaunchpadCharDB or {}
+		cdb = LaunchpadCharDB
+		if type(cdb.gearFor) ~= "table" then
+			cdb.gearFor = {}
+			for g, name in pairs(type(db.gearFor) == "table" and db.gearFor or {}) do cdb.gearFor[g] = name end
+		end
+		L.cdb = cdb
 		-- buttons of addons loaded before Launchpad already exist
 		L.ApplyButtons()
 	elseif event == "PLAYER_LOGIN" then
@@ -1514,7 +1575,7 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		local groups, names = L.TalentGroups(), {}
 		for _, t in ipairs(groups) do
 			names[#names + 1] = t.groupName .. " " .. t.label .. " " .. tostring(t.note) .. (t.active and " (active)" or "")
-				.. (db.gearFor[t.group] and (" wears " .. db.gearFor[t.group]) or "")
+				.. (cdb.gearFor[t.group] and (" wears " .. cdb.gearFor[t.group]) or "")
 		end
 		print("  talent groups: " .. NumGroups() .. ", active " .. tostring(L.ActiveGroup())
 			.. (#names > 0 and (": " .. table.concat(names, ", ")) or ""))

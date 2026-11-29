@@ -151,9 +151,10 @@ end
 Launcher("Bazaar", "Interface\\Icons\\INV_Misc_Spyglass_02")
 -- EllesmereUI Minimap already tracks Bazaar's button as shown
 _G._EBS_AddonVisible = { [DBI:GetMinimapButton("Bazaar")] = true }
-LaunchpadDB = nil
+LaunchpadDB, LaunchpadCharDB = nil, nil
 fire("ADDON_LOADED", "Launchpad")
 local db = LaunchpadDB
+local cdb = LaunchpadCharDB
 check(db and db.hideButtons == true and db.winKey == false, "defaults: hide the other buttons, no Windows key")
 check(not DBI:GetMinimapButton("Bazaar"):IsShown(), "a button made before Launchpad loaded is hidden at its ADDON_LOADED")
 check(_G._EBS_AddonVisible[DBI:GetMinimapButton("Bazaar")] == false, "and EllesmereUI Minimap is told it's hidden")
@@ -410,7 +411,7 @@ M.chat = {}
 step("clicking Tank", function() SideRow("Tank")._scripts.OnClick(SideRow("Tank"), "LeftButton") end)
 check(used[#used] == 2 and not menu:IsShown(), "puts it on and closes the menu")
 check(chat("wearing Tank.*2 of its items aren't in your bags"), "and says 2 items are missing")
-db.gearFor[2] = "Healing"
+cdb.gearFor[2] = "Healing"
 step("clicking Discipline", function()
 	L.ToggleMenu("click")
 	SideRow("Discipline")._scripts.OnClick(SideRow("Discipline"), "LeftButton")
@@ -747,6 +748,7 @@ check(db.links[1] and db.links[1].command == "/tsm shop" and chat("no such comma
 check(LinkLabels(nil) == "", "and doesn't show without it")
 SLASH_TSMX1 = "/tsm"
 SlashCmdList.TSMX = function(msg) slashCalls[#slashCalls + 1] = "tsm " .. msg end
+fire("ADDON_LOADED", "TradeSkillMaster") -- the commands are read again after an addon loads
 step("typing 'shop', Enter, once /tsm exists", function()
 	L.ToggleMenu("key")
 	advance(0.05)
@@ -981,11 +983,11 @@ local link = Entry(function(e) return e.label == "Secondary (Discipline) wears" 
 check(link and link.choice == "Healing" and table.concat(link.options, ",") == "Nothing,Healing,Tank",
 	"each talent group's gear set", link and link.choice)
 step("choosing Nothing", function() link.onChange("Nothing") end)
-check(db.gearFor[2] == nil, "unlinks it")
+check(cdb.gearFor[2] == nil, "unlinks it")
 step("choosing Tank for the Primary talents", function()
 	Entry(function(e) return e.label == "Primary (Shadow) wears" end).onChange("Tank")
 end)
-check(db.gearFor[1] == "Tank", "links it")
+check(cdb.gearFor[1] == "Tank", "links it")
 M.chat = {}
 step("a new set from what you're wearing", function()
 	panel:Refresh()
@@ -1005,7 +1007,7 @@ check(save and save.confirm and del and del.confirm, "updating and deleting need
 step("saving into Tank", function() save.onClick() end)
 check(sets[2].saved, "updates it")
 step("deleting Tank", function() del.onClick() end)
-check(not sets[2] and db.gearFor[1] == nil, "deletes it, and the talents that wore it wear nothing now")
+check(not sets[2] and cdb.gearFor[1] == nil, "deletes it, and the talents that wore it wear nothing now")
 panel:Hide()
 
 log("-- slash commands")
