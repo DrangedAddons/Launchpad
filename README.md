@@ -12,6 +12,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - **Gear sets:** click one to put it on. In combat it goes on when the fight ends. New sets, updates and deletes from the settings window.
 - **Talents:** with dual spec learned, click a talent group to switch. A talent group can have a gear set that goes on whenever you switch to it.
 - **Links:** pages inside addons, run through the addon's own slash command. Found by the search, or from the arrow on an addon's row. Add your own in the settings as `Name = /command`.
+- **Shift-click into the search:** with the menu open, shift-click an item in your bags, a link in chat or a quest in the quest log and its name goes into the search box.
 - **Settings search:** three or more letters also search settings by name: the game's Settings window, addons built on Ace3, and EllesmereUI. Each source gets its own heading, and a click opens that page (out of combat). Addons that draw their own settings page are found by the page's name only.
 - **ItemTree search:** with ItemTree installed, three or more letters also search its items, recipes, NPCs, quests, vendors, zones, nodes and sets, each under its own heading. A "+N more" row lists more of that kind. A result opens in ItemTree. Without ItemTree the results say so.
 

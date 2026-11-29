@@ -507,9 +507,23 @@ local REPEATS = { BACKSPACE = true, UP = true, DOWN = true }
 local selectAll = false
 local held, heldNext -- the key being held, and when it next repeats
 
+-- the search text as drawn: all of it while it fits the box, else its end after two dots, so what
+-- you're typing (or a long name a shift-click sent) never runs out of the box
+local function FitQuery(sb)
+	sb.text:SetText(query)
+	local room = (tonumber(sb:GetWidth()) or 0) - 36
+	if room < 40 then return end
+	local tail, guard = query, 0
+	while (tonumber(sb.text:GetStringWidth()) or 0) > room and #tail > 1 and guard < 120 do
+		tail = tail:gsub("^[%z\1-\127\194-\244][\128-\191]*", "")
+		sb.text:SetText(".." .. tail)
+		guard = guard + 1
+	end
+end
+
 local function ShowQuery()
 	local sb = menu.search
-	sb.text:SetText(query)
+	FitQuery(sb)
 	sb.hint:SetShown(query == "" and not typing)
 	local all = selectAll and query ~= ""
 	sb.selection:SetShown(all)
@@ -643,6 +657,71 @@ local function OnChar(_, ch)
 		SetQuery(ch)
 	elseif #query < MAX_QUERY then
 		SetQuery(query .. ch)
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Shift-click into the search. With the menu open, a shift-click on an item in
+-- your bags, a link in chat, a quest in the quest log or anything else that
+-- would link to chat puts its name in the search box instead. The game sends
+-- every such link through one function (ChatFrameUtil.InsertLink); Launchpad
+-- watches it go by. It's watched from outside, never replaced: replacing it
+-- taints the game's own code. That means the click's other meaning still
+-- happens: a shift-clicked quest is also tracked or untracked, as the quest log
+-- does. A shift-clicked stack would also open the split-stack box, so that box
+-- is closed again when it opens in the very click the link came from.
+-- A link is left alone while a chat box (or any other text box) has the
+-- keyboard: it's going there.
+-- ---------------------------------------------------------------------------
+local tookLinkAt -- GetTime() of the click a link was taken from
+
+local function LinkName(link)
+	local name = link:match("|h%[(.-)%]|h") or link:match("%[(.-)%]") or link
+	name = L.Plain(name)
+	if name == "" then return nil end
+	-- no longer than the search takes, cut at a word
+	if #name > MAX_QUERY then
+		name = name:sub(1, MAX_QUERY)
+		name = name:match("^(.*%S)%s+%S*$") or name
+		-- not through the middle of a character
+		name = name:gsub("[\194-\244][\128-\191]*$", function(last)
+			local lead = last:byte(1)
+			local need = lead >= 240 and 4 or lead >= 224 and 3 or 2
+			return #last == need and last or ""
+		end)
+	end
+	return name
+end
+
+local function TakeLink(link)
+	if not (menu and menu:IsShown()) or type(link) ~= "string" then return end
+	local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+	if focus then return end
+	local name = LinkName(link)
+	if not name then return end
+	tookLinkAt = GetTime()
+	if not typing then StartTyping() end
+	SetQuery(name)
+end
+
+local linksHooked, splitHooked = false, false
+local function HookLinks()
+	if not linksHooked then
+		local util = rawget(_G, "ChatFrameUtil")
+		if type(util) == "table" and type(util.InsertLink) == "function" then
+			hooksecurefunc(util, "InsertLink", TakeLink)
+			linksHooked = true
+		elseif type(rawget(_G, "ChatEdit_InsertLink")) == "function" then
+			hooksecurefunc("ChatEdit_InsertLink", TakeLink)
+			linksHooked = true
+		end
+	end
+	local split = rawget(_G, "StackSplitFrame")
+	if not splitHooked and type(split) == "table" and split.HookScript then
+		splitHooked = true
+		split:HookScript("OnShow", function(self)
+			if tookLinkAt and tookLinkAt == GetTime() then self:Hide() end
+		end)
 	end
 end
 
@@ -1021,6 +1100,13 @@ local function CreateMenu()
 		StartTyping()
 		SelectAll()
 	end)
+	sb:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Search", 1, 1, 1)
+		GameTooltip:AddLine("Type, or shift-click an item, a link in chat or a quest to search for it.", 0.8, 0.8, 0.8, true)
+		GameTooltip:Show()
+	end)
+	sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	menu.search = sb
 
 	-- the keyboard, while typing: characters build the search, the other keys work it
@@ -1107,7 +1193,9 @@ local function CreateMenu()
 			local start = L.StartButton()
 			-- a long jump list hangs outside the menu: a click on it is still a click inside
 			local onJump = flyout and flyout:IsShown() and flyout:IsMouseOver()
-			if not self:IsMouseOver() and not onJump and not (start and start:IsMouseOver()) then self:Hide() end
+			-- a shift-click elsewhere is a link on its way to the search box: the menu stays for it
+			local linking = IsShiftKeyDown()
+			if not self:IsMouseOver() and not onJump and not linking and not (start and start:IsMouseOver()) then self:Hide() end
 		elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
 			fighting = event == "PLAYER_REGEN_DISABLED"
 			-- the secure buttons hide themselves as a fight starts (a state driver), and the
@@ -1129,6 +1217,7 @@ local function CreateMenu()
 		end
 	end)
 	if UISpecialFrames then table.insert(UISpecialFrames, "LaunchpadMenu") end
+	HookLinks()
 	menu:Hide()
 	L.menu = menu
 end

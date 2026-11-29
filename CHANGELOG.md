@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+- **Shift-click into the search.** With the menu open, shift-click an item in your bags, a link in chat, a quest in the quest log, or anything else that would link to chat: its name goes into the search box and the results follow. The menu stays open for a shift-click outside it.
+  - While a chat box has the keyboard, the link goes to chat as usual.
+  - The click's other meaning still happens, because Launchpad only watches the link go by: a shift-clicked quest is also tracked or untracked. The split-stack box that a shift-clicked stack would open is closed again.
+- **Long search text stays in the box.** Text wider than the box shows its end after two dots.
+- The search box has a tooltip saying what it takes.
+
 ## 0.8.1
 - **Fixed: a long note ran off the row.** The dim text at the right of a search result (where it lives) had no limit, so a long one covered the icon and the name and ran out of the menu. The name now gets the room it needs and the note is cut short with dots; hover the row for both in full.
 - **EllesmereUI results say where they are.** They showed EllesmereUI's internal search words. They now read like "Unit Frames > Main Frames > Portrait".

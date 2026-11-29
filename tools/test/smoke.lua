@@ -11,6 +11,11 @@ SLASH_BAZAAR1, SLASH_BAZAAR2 = "/bazaar", "/baz"
 SlashCmdList.BAZAAR = function(msg) bazaarCalls[#bazaarCalls + 1] = msg end
 
 -- an account that linked a gear set to the Secondary talents before links were per character
+-- the game's one door for shift-clicked links, and the split-stack box
+ChatFrameUtil = { InsertLink = function() return false end }
+StackSplitFrame = NewObj("Frame", "StackSplitFrame", UIParent)
+StackSplitFrame._shown = false
+
 LaunchpadDB = { gearFor = { [2] = "Healing" } }
 LaunchpadCharDB = nil
 -- F already moves you forward
@@ -213,7 +218,7 @@ ItemTree = {
             return { text = text, more = more }
         end,
         SearchModel = function(res)
-            if res.text ~= "linen" then return {} end
+            if not res.text:find("linen", 1, true) then return {} end
             local rows = {
                 { id = 2589, key = "item:2589", name = "Linen Cloth", quality = 1, group = "item" },
                 { id = 6270, key = "item:6270", name = "Pattern: Blue Linen Vest", quality = 2, group = "item" },
@@ -411,5 +416,46 @@ L.HideMenu()
 PRINTED = {}
 SlashCmdList.LAUNCHPAD("debug")
 check(printed("settings search: game %d+, addon pages %d+, Ace3 options 3, EllesmereUI 2 built so far"), "debug says how much it knows")
+
+section("shift-click into the search")
+local function Box() return LaunchpadMenu.search.text:GetText() end
+local CLOTH = "|cffffffff|Hitem:2589::::::::60:::::|h[Linen Cloth]|h|r"
+ChatFrameUtil.InsertLink(CLOTH)
+check(not LaunchpadMenu:IsShown(), "with the menu shut a shift-click is none of Launchpad's business")
+L.ToggleMenu("click")
+MODS.shift = true
+FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+check(LaunchpadMenu:IsShown(), "a shift-click outside the menu leaves it open")
+ChatFrameUtil.InsertLink(CLOTH)
+MODS.shift = false
+check(Box() == "Linen Cloth" and L.Typing(), "the item's name lands in the search box, ready to edit", Box())
+StackSplitFrame:Show()
+check(not StackSplitFrame:IsShown(), "the split-stack box that click would open is closed again")
+NOW = NOW + 1
+StackSplitFrame:Show()
+check(StackSplitFrame:IsShown(), "a later shift-click on a stack splits as normal")
+StackSplitFrame:Hide()
+FlushTimers()
+check(Results():find("#ITEMS %[3 of 8%], Linen Cloth"), "and the results follow", Results())
+ChatFrameUtil.InsertLink("|cffffff00|Hquest:155:18|h[The Defias Brotherhood]|h|r")
+check(Box() == "The Defias Brotherhood", "a quest from the quest log replaces it", Box())
+ChatFrameUtil.InsertLink("|cffa335ee|Hitem:1::::::::60:::::|h[Monstrous Glaive of the Extremely Long and Winding Name]|h|r")
+check(Box() == "Monstrous Glaive of the Extremely Long", "a very long name is cut at a word", Box())
+function GetCurrentKeyBoardFocus() return {} end
+ChatFrameUtil.InsertLink(CLOTH)
+check(Box() == "Monstrous Glaive of the Extremely Long", "while a chat box has the keyboard the link is left to it", Box())
+GetCurrentKeyBoardFocus = nil
+FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+check(not LaunchpadMenu:IsShown(), "a plain click outside still closes the menu")
+-- text wider than the box shows its end
+L.ToggleMenu("click")
+L.StartTyping()
+L.SetQuery(string.rep("the quick brown fox jumps over ", 4) .. "the lazy dog")
+local drawn = Box()
+check(drawn:sub(1, 2) == ".." and drawn:sub(-8) == "lazy dog" and #drawn * 7 <= LaunchpadMenu.search:GetWidth() - 36,
+    "search text wider than the box shows its end, inside the box", drawn)
+L.SetQuery("fox")
+check(Box() == "fox", "and short text is shown whole")
+L.HideMenu()
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))
