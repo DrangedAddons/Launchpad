@@ -988,7 +988,7 @@ local function CreateMenu()
 	sb.selection:Hide()
 	sb.hint = Text(sb, 13, C.text3)
 	sb.hint:SetPoint("LEFT", sb, "LEFT", 24, 0)
-	sb.hint:SetText("Search addons, game windows, gear and talents")
+	sb.hint:SetText("Search addons, settings, game windows, gear and talents")
 	sb.blink = 0
 	sb:SetScript("OnUpdate", function(self, elapsed)
 		if not typing then return end

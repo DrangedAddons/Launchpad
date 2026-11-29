@@ -43,7 +43,7 @@ end
 
 local libs = { ["LibDBIcon-1.0"] = dbi, ["LibDataBroker-1.1"] = ldb, ["LibSummaryPanel-1.0"] = lsp }
 LibStub = setmetatable({ minors = {} }, { __call = function(_, name) return libs[name] end })
-DBI, LDB = dbi, ldb
+DBI, LDB, LIBS = dbi, ldb, libs
 
 -- another addon's launcher; its clicks land in CLICKS
 CLICKS = {}

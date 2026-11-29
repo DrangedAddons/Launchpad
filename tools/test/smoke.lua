@@ -17,7 +17,7 @@ LaunchpadCharDB = nil
 BINDINGS.F = "MOVEFORWARD"
 BINDING_NAME_MOVEFORWARD = "Move Forward"
 
-LoadAddon(ADDON_DIR, "Launchpad", { "Launchpad.lua", "Menu.lua", "Setup.lua" })
+LoadAddon(ADDON_DIR, "Launchpad", { "Launchpad.lua", "Menu.lua", "Setup.lua", "SettingsSearch.lua" })
 local L = Launchpad
 FireEvent("ADDON_LOADED", "Launchpad")
 FireEvent("PLAYER_LOGIN")
@@ -264,5 +264,140 @@ check(opened == "item:2589" and not LaunchpadMenu:IsShown(), "a result opens in 
 Search("bazaar")
 check(Results():find("^#LINKS %[7%]") and Results():find("#ADDONS %[1%], Bazaar$"), "Launchpad's own kinds are counted the same way", Results())
 L.HideMenu()
+
+section("search: settings from the game, Ace3 addons and EllesmereUI")
+-- the game's Settings window: a page the game lays out, a subpage, and an addon's own canvas
+local openedTo
+local function Category(id, name, set, inits, subs)
+    return {
+        GetID = function() return id end, GetName = function() return name end,
+        GetCategorySet = function() return set end, GetSubcategories = function() return subs or {} end,
+        layout = inits and {
+            IsVerticalLayout = function() return true end,
+            EnumerateInitializers = function() return ipairs(inits) end,
+        } or { IsVerticalLayout = function() return false end },
+    }
+end
+local function Init(name, tip, tags, shown)
+    return { GetName = function() return name end, GetTooltip = function() return tip end, searchTags = tags,
+        ShouldShow = function() return shown ~= false end }
+end
+Settings.CategorySet = { Game = 1, AddOns = 2 }
+Settings.OpenToCategory = function(id, scrollTo) openedTo = tostring(id) .. ":" .. tostring(scrollTo) end
+local advanced = Category(7, "Advanced", 1, {
+    Init("Enable Swing Timer", "Shows a bar for your next weapon swing.", { "SWING", "TIMER" }),
+    Init("Hidden Swing Thing", nil, nil, false),
+    Init("Raid Frames", "Nothing to do with it."),
+})
+local combat = Category(3, "Combat", 1, { Init("Auto Self Cast", "Casts on you.") }, { advanced })
+local wim = Category(40, "WIM", 2, { Init("Swing the window open on a whisper", "Pops the window.") })
+local canvas = Category(41, "SwingThing", 2)
+rawset(SettingsPanel, "GetAllCategories", function() return { combat, wim, canvas } end)
+rawset(SettingsPanel, "GetLayout", function(_, cat) return cat.layout end)
+-- an Ace3 addon: a tree with a page, an inline group, a hidden option and names that are functions
+local aceOpened, aceSelected
+local attune = {
+    type = "group", name = "|cff00ff00Attune|r", handler = { IsOff = function() return true end },
+    args = {
+        general = { type = "group", name = "General", args = {
+            swing = { type = "toggle", name = "Show swing sound", desc = "Plays a sound on each swing." },
+            secret = { type = "toggle", name = "Swing secret", hidden = "IsOff" },
+            title = { type = "header", name = "Swing header" },
+            box = { type = "group", inline = true, name = "Timers", args = {
+                bar = { type = "range", name = function() return "Swing bar width" end },
+            } },
+        } },
+        broken = { type = "toggle", name = function() error("boom") end },
+    },
+}
+LIBS["AceConfigRegistry-3.0"] = {
+    IterateOptionsTables = function() return pairs({ Attune = true }) end,
+    GetOptionsTable = function(_, app) return app == "Attune" and attune or nil end,
+}
+LIBS["AceConfigDialog-3.0"] = {
+    Open = function(_, app) aceOpened = app end,
+    SelectGroup = function(_, app, ...) aceSelected = table.concat({ ... }, "/") end,
+}
+FireEvent("ADDON_LOADED", "Attune")
+Search("swing")
+check(Results() == "#GAME SETTINGS [1], Enable Swing Timer (Combat > Advanced), "
+    .. "#ATTUNE SETTINGS [2], Swing bar width (General), Show swing sound (General), "
+    .. "#WIM SETTINGS [1], Swing the window open on a whisper (WIM), "
+    .. "#ADDON SETTINGS PAGES [1], SwingThing (Options > AddOns)",
+    "settings that mention the word, under a heading per source: hidden ones and section titles left out", Results())
+local function Pick(label)
+    local s = Slot(label)
+    s._scripts.OnClick(s, "LeftButton")
+end
+Pick("Enable Swing Timer")
+check(openedTo == "7:Enable Swing Timer" and not LaunchpadMenu:IsShown(), "a game setting opens its page, scrolled to it", openedTo)
+Search("swing")
+Pick("Swing bar width")
+check(aceOpened == "Attune" and aceSelected == "general", "an Ace3 option opens that addon's window on its page", aceSelected)
+Search("swing")
+Pick("SwingThing")
+check(openedTo == "41:nil", "an addon's own page is found by its name and opened", openedTo)
+COMBAT = true
+openedTo = nil
+Search("auto self")
+Pick("Auto Self Cast")
+check(openedTo == nil and printed("settings open out of combat"), "in combat the game's settings stay shut, with a line saying so")
+COMBAT = false
+Search("timer")
+check(Results():find("#GAME SETTINGS %[1%], Enable Swing Timer") ~= nil, "a setting is found by its search tags too", Results())
+-- lots of matches: a few shown, the rest behind a +N more row
+local many = {}
+for i = 1, 9 do many[i] = Init("Nameplate option " .. i) end
+local plates = Category(8, "Nameplates", 1, many)
+rawset(SettingsPanel, "GetAllCategories", function() return { combat, wim, canvas, plates } end)
+FireEvent("ADDON_LOADED", "Whatever")
+Search("nameplate")
+check(Results():find("^#GAME SETTINGS %[6 of 10%], Nameplates %(Options%), Nameplate option 1 ") and Results():find("Nameplate option 5 %(Nameplates%), %+4 more$"),
+    "six to a heading, the page itself first, then a +N more row", Results())
+Pick("+4 more")
+check(LaunchpadMenu:IsShown() and Results():find("#GAME SETTINGS %[10%]") and Results():find("Nameplate option 9"),
+    "which lists the rest", Results())
+-- EllesmereUI: the options it registers with its own search, as its pages are built
+local euiNav, euiShown, euiBoxText
+EllesmereUI = {
+    _RegisterSearchEntry = function(label, labelLoc, tooltip, module, page, section)
+        if not label or label == "" then return end
+        return { label = label, tooltip = tooltip, module = module, page = page, section = section,
+            ctx = "Resource Bars > " .. page .. (section and (" > " .. section) or "") }
+    end,
+    NavigateToElementSettings = function(_, module, page, section, _, glow)
+        euiNav = module .. "/" .. page .. "/" .. tostring(section) .. "/" .. tostring(glow)
+    end,
+    Show = function() euiShown = true end,
+    _sidebarSearchBox = { SetText = function(_, t) euiBoxText = t end },
+}
+Search("swing")
+check(Results():find("#ELLESMEREUI SETTINGS %[1%], Search EllesmereUI for \"swing\" %(its own search%)"),
+    "with EllesmereUI loaded there's a row that hands the text to its own search", Results())
+Pick("Search EllesmereUI for \"swing\"")
+FlushTimers()
+check(euiShown and euiBoxText == "swing", "which opens EllesmereUI and types it there", euiBoxText)
+-- its pages being built (it calls its register function for each option)
+EllesmereUI._RegisterSearchEntry("Enable Swing Timer", nil, "Shows the bars.", "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
+EllesmereUI._RegisterSearchEntry("Row Height", nil, nil, "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
+EllesmereUI._RegisterSearchEntry("", nil, nil, "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
+Search("swing")
+check(Results():find("#GAME SETTINGS %[1%], Enable Swing Timer %(Combat > Advanced%), #ELLESMEREUI SETTINGS %[3%], "
+    .. "Enable Swing Timer %(Resource Bars > Swing Timer > LAYOUT%), Row Height %(Resource Bars > Swing Timer > LAYOUT%), Search EllesmereUI"),
+    "options EllesmereUI has built are listed, right after the game's", Results())
+local euiRow
+for _, s in ipairs(LaunchpadMenu.slots) do
+    if s:IsShown() and s.text:IsShown() and s.text:GetText() == "Enable Swing Timer" and s.note:GetText():find("Resource Bars") then euiRow = s end
+end
+euiRow._scripts.OnClick(euiRow, "LeftButton")
+check(euiNav == "EllesmereUIResourceBars/Swing Timer/LAYOUT/Enable Swing Timer", "and open EllesmereUI on that row", euiNav)
+db.providerOff.Settings = true
+Search("swing")
+check(not Results():find("SETTINGS"), "the settings search can be switched off", Results())
+db.providerOff.Settings = nil
+L.HideMenu()
+PRINTED = {}
+SlashCmdList.LAUNCHPAD("debug")
+check(printed("settings search: game %d+, addon pages %d+, Ace3 options 3, EllesmereUI 2 built so far"), "debug says how much it knows")
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

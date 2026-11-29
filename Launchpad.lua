@@ -1020,7 +1020,8 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Other addons' searches: the menu's search asks them too, and a result opens
--- in that addon. ItemTree is the first: its "search everything" (items,
+-- in that addon. (Settings, the game's and your addons', are searched the same
+-- way: SettingsSearch.lua.) ItemTree is the first: its "search everything" (items,
 -- creatures, quests, vendors, zones, nodes, sets), the very search its own box
 -- runs, and a pick opens its window on that page as a pick from its own list
 -- does. Another addon can add one: Launchpad.AddSearchProvider{ name, label,
@@ -1034,13 +1035,21 @@ L.SEARCH_MIN = 3 -- letters before other addons are asked
 
 function L.AddSearchProvider(p)
 	if type(p) ~= "table" or type(p.name) ~= "string" or type(p.Search) ~= "function" or type(p.Open) ~= "function" then return end
+	-- asked in order (p.order, 50 unless it says), then as they were added
 	for i, q in ipairs(providers) do
 		if q.name == p.name then
+			p.seq = q.seq
 			providers[i] = p
 			return
 		end
 	end
+	p.seq = #providers + 1
 	providers[#providers + 1] = p
+	table.sort(providers, function(a, b)
+		local x, y = tonumber(a.order) or 50, tonumber(b.order) or 50
+		if x ~= y then return x < y end
+		return a.seq < b.seq
+	end)
 end
 
 -- a provider that's there, ready and not turned off in the settings
@@ -1393,8 +1402,8 @@ local function Build()
 			out[#out + 1] = { label = "Search " .. (p.label or p.name), toggle = not db.providerOff[p.name],
 				onToggle = function(v) db.providerOff[p.name] = (not v) or nil; L.Changed() end,
 				tip = p.name == "ItemTree"
-					and "Items, quests, creatures, vendors, zones and more, from ItemTree's own search. A result opens in ItemTree."
-					or ("Results from " .. (p.label or p.name) .. ", opening in it") }
+					and "Items, recipes, NPCs, quests, vendors, zones and more, from ItemTree's own search. A result opens in ItemTree."
+					or p.tip or ("Results from " .. (p.label or p.name) .. ", opening in it") }
 			if p.name == "ItemTree" and L.ItemTreeState() ~= "on" then
 				out[#out + 1] = { text = L.ItemTreeState() == "off" and "    ItemTree is installed but switched off."
 					or "    ItemTree isn't installed. With it the search also finds items, recipes, NPCs, quests and zones." }
@@ -1651,6 +1660,11 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		end
 		for i, o in ipairs(owners) do owners[i] = o .. " " .. byOwner[o] end
 		print("  links: " .. (#owners > 0 and table.concat(owners, ", ") or "none") .. (custom > 0 and (", yours " .. custom) or ""))
+		if L.SettingsCounts then
+			local game, pages, ace, eui, listening = L.SettingsCounts()
+			print("  settings search: game " .. game .. ", addon pages " .. pages .. ", Ace3 options " .. ace .. ", EllesmereUI "
+				.. (listening and (eui .. " built so far") or "not found"))
+		end
 		for _, e in ipairs(L.Entries()) do
 			local f = e.button
 			print(string.format("  %s  [%s %s]  button %s%s%s", e.label, e.kind, e.kind == "ldb" and e.name or f:GetName(),
