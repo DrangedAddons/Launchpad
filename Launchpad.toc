@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: Launchpad
+## Notes: A start menu for your addons, the game's windows, gear sets and talents: one button (or a key) opens every addon by icon and name with pins and search, tiles for the character, spellbook, map and the rest, and a click to swap gear or dual spec.
+## Author: Matt
+## Version: 0.6.0-forever
+## IconTexture: Interface\Icons\INV_Misc_Rune_06
+## SavedVariables: LaunchpadDB
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+Libs\LibSummaryPanel-1.0\LibSummaryPanel-1.0.lua
+
+Launchpad.lua
+Menu.lua

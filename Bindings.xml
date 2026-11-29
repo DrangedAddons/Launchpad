@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="LAUNCHPAD_TOGGLE" header="LAUNCHPAD" category="ADDONS">
+		Launchpad.ToggleMenu("key")
+	</Binding>
+</Bindings>
