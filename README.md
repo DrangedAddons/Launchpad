@@ -1,0 +1,54 @@
+# Launchpad
+
+A World of Warcraft addon for WoW Forever. It's a start menu for your addons: one minimap button (or a key) opens a menu of every addon's minimap icon with its name, the game's own windows, your gear sets and your dual spec talents, with a search box over all of them.
+
+Written by Matt. Continued by Dranged from 0.6.0.
+
+## Features
+- **Every minimap icon in one menu:** pinned ones first, then A-Z. A row does what that addon's own minimap button does: left, right and middle click, and its tooltip on hover. Addons that draw their own button (no LibDBIcon) are found too.
+- **Search:** type to find addons, game windows, links, gear sets and talent groups. Up/Down, Tab, Enter and Escape work. Ctrl+A selects the text, Ctrl+Backspace deletes a word.
+- **Hides the other minimap buttons (on by default):** every addon is still in the menu. Keep any button you want on the minimap, or turn hiding off. The addons' own settings aren't changed, so disabling Launchpad brings every button back.
+- **Game windows:** character, reputation, skills, PvP, spellbook, talents, professions, quests, map, friends, guild, groups and the rest as tiles. They click the game's own buttons, so they work out of combat only. Each tile can be turned off.
+- **Gear sets:** click one to put it on. In combat it goes on when the fight ends. New sets, updates and deletes from the settings window.
+- **Talents:** with dual spec learned, click a talent group to switch. A talent group can have a gear set that goes on whenever you switch to it.
+- **Links:** pages inside addons, run through the addon's own slash command. Found by the search, or from the arrow on an addon's row. Add your own in the settings as `Name = /command`.
+- **ItemTree search:** with ItemTree installed, three or more letters also search its items, quests, creatures, vendors and zones. A result opens in ItemTree.
+
+## Using it
+- Click the minimap button, or bind a key under Options > Keybindings > AddOns > Launchpad. Right-click the button for the settings.
+- `/launchpad` (or `/lpad`) opens the menu. `/launchpad options` opens the settings.
+- `/launchpad <addon>` does that addon's left-click.
+- `/launchpad pin <addon>`, `/launchpad unpin <addon>`, `/launchpad keep <addon>` (keeps or hides its own minimap button).
+- `/launchpad gear <set>` puts a gear set on. `/launchpad spec [1|2]` switches talents; with no number, to the other group. Both work in macros.
+- `/launchpad buttons` hides or shows the other minimap buttons. `/launchpad minimap` hides or shows Launchpad's own.
+- `/launchpad winkey` opens the menu on the Windows key, if the game sees that key. `/launchpad keytest` names every key you press for 15 seconds so you can check.
+- `/launchpad reset` puts the settings window back. `/launchpad debug` prints what it found.
+
+Settings are account-wide.
+
+## For other addons
+```lua
+-- links in your addon's jump list and in the search
+Launchpad.AddLinks("MyAddon", {
+    { label = "Options", command = "/myaddon config", words = "settings" },
+    { label = "Reset", run = function() MyAddon.Reset() end },
+})
+
+-- results from your own search (asked after three letters)
+Launchpad.AddSearchProvider({
+    name = "MyAddon", label = "My Addon",
+    Ready = function() return true end,
+    Search = function(query) return { { label = "A result", note = "Thing" } } end,
+    Open = function(result) end,
+    Icon = function(result, texture) end,   -- optional
+    Tip = function(result, tooltip) end,    -- optional
+})
+```
+
+## Development
+- `tools/check.sh` lints both files and runs `tools/test-launchpad.lua`, a scenario test against a mock of the game's API. Both need Matt's AddonDevTools folder (`lint.sh`, `luarun.ps1`, `wowmock.lua`), which isn't in this repo, and the test has his paths written in.
+- `tools/make_icon.py` builds `icon.ico` for the DrangedAddons manager.
+
+Includes LibStub, CallbackHandler, LibDataBroker, LibDBIcon and Matt's LibSummaryPanel (see Libs).
+
+Icon: inv_misc_rune_06, the game's own 64x64 file (ID 134419).

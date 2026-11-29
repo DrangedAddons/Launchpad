@@ -1,0 +1,2 @@
+# check.sh runs in Git Bash: keep its line endings as LF on Windows checkouts
+*.sh text eol=lf
