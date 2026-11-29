@@ -14,9 +14,11 @@
 --                                known from then on. Opens the page.
 --   Ace3 (AceConfig)             every addon that registers an options table: its groups
 --                                and options, by name. Opens the Ace window on that group.
--- An addon that keeps its options in a window of its own, outside the game's Settings and
--- without Ace3, shows nothing to read until it has drawn them: those can't be listed. It
--- can add results itself with Launchpad.AddSearchProvider.
+--   an addon's own window        an addon that keeps its options in a window of its own shows
+--                                nothing from outside. Launchpad can open that window, step
+--                                through its pages and read them (Scan.lua); what it read is
+--                                listed here. Opens the window on that option.
+-- An addon can also add results itself with Launchpad.AddSearchProvider.
 --
 -- Everything is read, nothing is written and nothing of another addon's is replaced or
 -- hooked. The game's Settings window doesn't open in combat.
@@ -36,7 +38,7 @@ local UI_NAME = "Launchpad-1.0" -- the name Ace is asked under
 -- entries: { label, hay (lower-case text to search), group, note, tip, icon, page, app, open }
 local index
 local stale, builtAt = true, 0
-local counts = { game = 0, pages = 0, text = 0, ace = 0 }
+local counts = { game = 0, pages = 0, text = 0, ace = 0, scan = 0 }
 
 local function Lower(...)
 	local t = {}
@@ -317,10 +319,20 @@ end
 
 local function BuildIndex()
 	index, stale, builtAt = {}, false, GetTime()
-	counts.game, counts.pages, counts.text, counts.ace = 0, 0, 0, 0
+	counts.game, counts.pages, counts.text, counts.ace, counts.scan = 0, 0, 0, 0, 0
 	pcall(ReadGame)
 	pcall(ReadAce)
+	-- options read off addons' own windows (Scan.lua)
+	if L.ScanIndex then
+		local ok, n = pcall(L.ScanIndex, function(e)
+			index[#index + 1] = { label = e.label, hay = Lower(e.label, e.tip, e.where), tip = e.tip, group = e.group,
+				note = e.where, app = e.app, page = e.page, open = e.open }
+		end)
+		counts.scan = ok and tonumber(n) or 0
+	end
 end
+
+function L.SettingsStale() stale = true end
 
 -- read again after an addon has loaded, and every so often: a page may have been drawn since
 local function Fresh()
@@ -420,8 +432,8 @@ end
 
 L.AddSearchProvider({
 	name = "Settings", label = "game and addon settings", order = 10,
-	tip = "Options by name: the game's Settings window, the text on each addon's own settings page, and addons built on Ace3."
-		.. " A result opens that page.",
+	tip = "Options by name: the game's Settings window, the text on each addon's own settings page, addons built on Ace3,"
+		.. " and addons whose own window Launchpad has read. A result opens that page.",
 	Search = Search,
 	Open = function(r) if r.open then r.open() end end,
 	Icon = Icon, Tip = Tip,
@@ -430,7 +442,7 @@ L.AddSearchProvider({
 -- how much is known, for /launchpad debug: the game's settings, addon pages, text read off pages, Ace3 options
 function L.SettingsCounts()
 	Fresh()
-	return counts.game, counts.pages, counts.text, counts.ace
+	return counts.game, counts.pages, counts.text, counts.ace, counts.scan
 end
 
 -- an addon that has just loaded may bring settings: read them again at the next search

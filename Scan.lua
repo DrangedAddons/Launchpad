@@ -1,0 +1,496 @@
+-- Reading an addon's options in game, for addons that keep them in a window of their own.
+--
+-- The settings search (SettingsSearch.lua) reads whatever an addon shows from outside: the
+-- game's Settings window, its page under Options > AddOns, an Ace3 options table. An addon
+-- with its own options window shows none of that, and its options only exist once it has
+-- drawn them. So Launchpad does what you would: it opens the window, goes to each page in
+-- turn, and reads the option names off the page. What it read is kept in LaunchpadDB.scans
+-- with the addon's version, and the search lists it from then on. When the addon updates,
+-- the listing is out of date and one more scan brings it up to date: nobody has to ship a
+-- new Launchpad for it.
+--
+-- A scan opens that addon's window and flips through it for some seconds, so it only runs
+-- when you ask (/launchpad scan, or the row in Launchpad's settings), unless you turn on
+-- "read again by itself after an update". It never runs in combat and stops if a fight
+-- starts or you close the window.
+--
+-- The scanner is the same for every addon. What differs is how to work that addon's window,
+-- and that's a recipe: a table of small functions.
+--   Launchpad.AddScanner({
+--     addon = "MyAddon", label = "My Addon",   -- its folder (the version comes from there) and its name
+--     Available = function() end,              -- it's loaded and its window can be worked
+--     Begin = function() end,                  -- optional: note what to put back afterwards
+--     Open = function() end,                   -- open the window (called until Ready says so)
+--     Ready = function() end,                  -- the window is up
+--     Sections = function() end,               -- its modules or tabs: { { key =, title = }, ... }
+--     Enter = function(section) end,           -- go to one; false if that didn't work
+--     Pages = function(section) end,           -- that section's pages: { { name =, title = }, ... }
+--     Select = function(section, page) end,    -- go to one; false to leave it out
+--     Read = function(section, page) end,      -- the options drawn now: { { label, section, tooltip }, ... }
+--     End = function() end,                    -- put things back and close the window
+--     OpenAt = function(section, page, row) end, -- open the window on one option (a search result's click)
+--   })
+-- Nothing of the addon's is replaced or hooked: a recipe only calls what the addon offers
+-- and reads what it has drawn. EllesmereUI's recipe is at the bottom of this file.
+local _, ns = ...
+local L = ns.L
+local Print, Plain = L.Print, L.Plain
+
+local ENTER_WAIT, PAGE_WAIT, OPEN_WAIT, OPEN_TRIES = 0.05, 0.12, 0.1, 50
+local TIP_LENGTH = 140 -- of a tooltip, kept for the search
+
+local scanners, order = {}, {}
+local running   -- the scan in progress
+local queue = {} -- addons waiting their turn
+
+function L.AddScanner(r)
+	if type(r) ~= "table" or type(r.addon) ~= "string" then return end
+	for _, fn in ipairs({ "Available", "Open", "Ready", "Sections", "Enter", "Pages", "Select", "Read", "End", "OpenAt" }) do
+		if type(r[fn]) ~= "function" then return end
+	end
+	if not scanners[r.addon] then order[#order + 1] = r.addon end
+	scanners[r.addon] = r
+end
+
+function L.Scanners()
+	local list = {}
+	for _, addon in ipairs(order) do list[#list + 1] = scanners[addon] end
+	return list
+end
+
+local function Version(addon)
+	if C_AddOns and C_AddOns.GetAddOnMetadata then
+		local ok, v = pcall(C_AddOns.GetAddOnMetadata, addon, "Version")
+		if ok and type(v) == "string" then return v end
+	end
+	return ""
+end
+
+local function Can(r)
+	local ok, yes = pcall(r.Available)
+	return ok and yes and true or false
+end
+
+-- "none" (never read), "old" (read from another version of the addon) or "current";
+-- then how many options are listed and the version they were read from
+function L.ScanState(addon)
+	local kept = L.db and type(L.db.scans) == "table" and L.db.scans[addon]
+	if type(kept) ~= "table" or type(kept.pages) ~= "table" then return "none", 0, nil end
+	return kept.v == Version(addon) and "current" or "old", tonumber(kept.n) or 0, kept.v
+end
+
+function L.ScanRunning()
+	return running and running.r.addon or nil
+end
+
+-- ---------------------------------------------------------------------------
+-- The scan: a walk through the window, a step at a time with a pause for the
+-- addon to draw each page
+-- ---------------------------------------------------------------------------
+local Finish, NextSection, NextPage
+
+local function Later(run, delay, fn)
+	C_Timer.After(delay, function()
+		if running == run then fn() end
+	end)
+end
+
+-- a fight started, or the window was closed under the scan
+local function Stopped(run)
+	if InCombatLockdown() then
+		Finish(run, false, "a fight started")
+		return true
+	end
+	if run.opened then
+		local ok, ready = pcall(run.r.Ready)
+		if not (ok and ready) then
+			Finish(run, false, "its window was closed")
+			return true
+		end
+	end
+	return false
+end
+
+Finish = function(run, done, why)
+	if running ~= run then return end
+	running = nil
+	pcall(run.r.End)
+	local name = run.r.label or run.r.addon
+	if done then
+		L.db.scans = type(L.db.scans) == "table" and L.db.scans or {}
+		L.db.scans[run.r.addon] = { v = Version(run.r.addon), at = time and time() or 0, n = run.count, pages = run.pages }
+		if L.SettingsStale then L.SettingsStale() end
+		Print(run.count .. " of " .. name .. "'s options read from " .. #run.pages .. " pages. They're in the search now.")
+	else
+		Print("stopped reading " .. name .. "'s options: " .. tostring(why) .. ". What was listed before is kept; /launchpad scan tries again.")
+	end
+	L.Changed()
+	-- the next addon waiting, if any
+	local nextAddon = table.remove(queue, 1)
+	if nextAddon then C_Timer.After(0.5, function() L.RunScan(nextAddon) end) end
+end
+
+NextPage = function(run)
+	if Stopped(run) then return end
+	run.pi = run.pi + 1
+	local sec, page = run.sections[run.si], run.list[run.pi]
+	if not page then return NextSection(run) end
+	local ok, went = pcall(run.r.Select, sec, page)
+	Later(run, PAGE_WAIT, function()
+		if Stopped(run) then return end
+		if ok and went ~= false then
+			local okRead, rows = pcall(run.r.Read, sec, page)
+			local kept, seen = {}, {}
+			for _, row in ipairs(okRead and type(rows) == "table" and rows or {}) do
+				local label = type(row[1]) == "string" and Plain(row[1]) or ""
+				local section = type(row[2]) == "string" and Plain(row[2]) or nil
+				local key = label:lower() .. "\1" .. (section or "")
+				if label ~= "" and #label <= 80 and not seen[key] then
+					seen[key] = true
+					local tip = type(row[3]) == "string" and Plain(row[3]) or nil
+					if tip and #tip > TIP_LENGTH then tip = tip:sub(1, TIP_LENGTH) end
+					kept[#kept + 1] = { label, section or false, tip ~= "" and tip or nil }
+				end
+			end
+			if #kept > 0 then
+				run.pages[#run.pages + 1] = { m = sec.key, mt = sec.title, p = page.name, pt = page.title, rows = kept }
+				run.count = run.count + #kept
+			end
+		end
+		NextPage(run)
+	end)
+end
+
+NextSection = function(run)
+	if Stopped(run) then return end
+	run.si = run.si + 1
+	local sec = run.sections[run.si]
+	if not sec then return Finish(run, true) end
+	local ok, went = pcall(run.r.Enter, sec)
+	Later(run, ENTER_WAIT, function()
+		if Stopped(run) then return end
+		local list
+		if ok and went ~= false then
+			local okPages, pages = pcall(run.r.Pages, sec)
+			list = okPages and type(pages) == "table" and pages or nil
+		end
+		run.list, run.pi = list or {}, 0
+		NextPage(run)
+	end)
+end
+
+local function TryOpen(run, tries)
+	if Stopped(run) then return end
+	pcall(run.r.Open)
+	Later(run, OPEN_WAIT, function()
+		if InCombatLockdown() then return Finish(run, false, "a fight started") end
+		local ok, ready = pcall(run.r.Ready)
+		if ok and ready then
+			run.opened = true
+			local okSections, sections = pcall(run.r.Sections)
+			run.sections, run.si = okSections and type(sections) == "table" and sections or {}, 0
+			NextSection(run)
+		elseif tries < OPEN_TRIES then
+			TryOpen(run, tries + 1)
+		else
+			Finish(run, false, "its window didn't open")
+		end
+	end)
+end
+
+-- read one addon's options now; false and why when it can't start
+function L.RunScan(addon)
+	local r = scanners[addon]
+	if not r or not L.db then return false, "unknown" end
+	local name = r.label or r.addon
+	if running then
+		if running.r.addon ~= addon then queue[#queue + 1] = addon end
+		return false, "busy"
+	end
+	if not Can(r) then
+		Print(name .. " isn't loaded, so its options can't be read")
+		return false, "missing"
+	end
+	if InCombatLockdown() then
+		Print("reading " .. name .. "'s options has to wait until you're out of combat: /launchpad scan")
+		return false, "combat"
+	end
+	L.HideMenu()
+	local run = { r = r, pages = {}, count = 0 }
+	running = run
+	Print("reading " .. name .. "'s options. Its window opens and steps through its pages for a few seconds: leave it until it closes.")
+	if r.Begin then pcall(r.Begin) end
+	TryOpen(run, 1)
+	L.Changed()
+	return true
+end
+
+-- every addon that can be read and isn't up to date (all: every one that can be read)
+function L.ScansDue(all)
+	local list = {}
+	for _, r in ipairs(L.Scanners()) do
+		if Can(r) and (all or L.ScanState(r.addon) ~= "current") then list[#list + 1] = r end
+	end
+	return list
+end
+
+-- /launchpad scan [name]: the named addon, or every one that can be read
+function L.ScanCommand(rest)
+	local want = Plain(rest):lower()
+	local picked = {}
+	for _, r in ipairs(L.Scanners()) do
+		if want == "" or r.addon:lower():find(want, 1, true) or (r.label or ""):lower():find(want, 1, true) then
+			picked[#picked + 1] = r
+		end
+	end
+	if #picked == 0 then
+		local names = {}
+		for _, r in ipairs(L.Scanners()) do names[#names + 1] = r.label or r.addon end
+		Print("/launchpad scan [addon]: reads an addon's options for the search. It can read: "
+			.. (#names > 0 and table.concat(names, ", ") or "none yet"))
+		return
+	end
+	for i, r in ipairs(picked) do
+		if i == 1 then L.RunScan(r.addon) else queue[#queue + 1] = r.addon end
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- What was read, for the settings search: one entry per option
+-- ---------------------------------------------------------------------------
+local function TitleCase(s)
+	return (tostring(s):lower():gsub("(%a)([%w']*)", function(a, rest) return a:upper() .. rest end))
+end
+
+function L.ScanIndex(add)
+	local scans = L.db and L.db.scans
+	if type(scans) ~= "table" then return 0 end
+	local n = 0
+	for _, r in ipairs(L.Scanners()) do
+		local kept = scans[r.addon]
+		if type(kept) == "table" and type(kept.pages) == "table" and Can(r) then
+			local group = (r.label or r.addon) .. " settings"
+			for _, page in ipairs(kept.pages) do
+				local base = tostring(page.mt or page.m or "") .. " > " .. tostring(page.pt or page.p or "")
+				-- the page itself
+				add({ label = tostring(page.pt or page.p), where = tostring(page.mt or page.m or ""), group = group, page = true,
+					app = r.addon, open = function() r.OpenAt(page, page, nil) end })
+				n = n + 1
+				for _, row in ipairs(type(page.rows) == "table" and page.rows or {}) do
+					if type(row) == "table" and type(row[1]) == "string" then
+						local section = type(row[2]) == "string" and row[2] or nil
+						add({ label = row[1], tip = type(row[3]) == "string" and row[3] or nil, group = group, app = r.addon,
+							where = base .. (section and (" > " .. TitleCase(section)) or ""),
+							open = function() r.OpenAt(page, page, row) end })
+						n = n + 1
+					end
+				end
+			end
+		end
+	end
+	return n
+end
+
+-- ---------------------------------------------------------------------------
+-- At login: say once per version that an addon's options aren't read yet, or
+-- read them straight away if you asked for that
+-- ---------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:SetScript("OnEvent", function()
+	ev:UnregisterEvent("PLAYER_ENTERING_WORLD")
+	C_Timer.After(8, function()
+		local db = L.db
+		if not db then return end
+		db.scanAsked = type(db.scanAsked) == "table" and db.scanAsked or {}
+		for _, r in ipairs(L.ScansDue()) do
+			local name, version = r.label or r.addon, Version(r.addon)
+			if db.autoScan and not InCombatLockdown() then
+				L.RunScan(r.addon)
+			elseif db.scanAsked[r.addon] ~= version then
+				db.scanAsked[r.addon] = version
+				local state = L.ScanState(r.addon)
+				Print(name .. (state == "old" and " has updated, so its options in the search may be out of date."
+					or "'s options aren't in the search yet.")
+					.. " |cffffd100/launchpad scan|r reads them: its window opens and steps through its pages for a few seconds.")
+			end
+		end
+	end)
+end)
+
+-- ---------------------------------------------------------------------------
+-- EllesmereUI. Its options window is worked through what it offers: Show and
+-- Hide, SelectModule and SelectPage, its list of modules (ADDON_ROSTER), the
+-- page tabs it draws for the module in view, and the marks it leaves on every
+-- option row it draws (the row's label, its section, each slot of a two- or
+-- three-option row with its tooltip). Rows it has parked for reuse still carry
+-- old labels, and it says which those are (its frame pool's IsIdle).
+-- Not read: the Profiles and Presets pages (building them can switch profile or
+-- open a web link), patch notes, options folded away under "show less common",
+-- and on pages with a selector (which bar, which unit) only the one in view.
+-- Visiting a page shows its preview, as it does for you; going back to where
+-- you were puts that away again.
+-- ---------------------------------------------------------------------------
+-- Profiles & Presets is left out whole: going to a module draws the page it was last on, and
+-- that module's first page is the one that can switch profile.
+local SKIP_MODULES = { _EUIProfiles = true, _EUIPatchNotes = true, _EUILegends = true }
+local SKIP_PAGES = { Profiles = true, Presets = true, ["Unlock Mode"] = true, ["Disable Addons"] = true }
+local eWas -- where its window was before the scan, and which sidebar groups were folded
+
+local function EUI()
+	local e = rawget(_G, "EllesmereUI")
+	return type(e) == "table" and e or nil
+end
+
+local function Method(e, name, ...)
+	if type(e[name]) ~= "function" then return nil end
+	local ok, a = pcall(e[name], e, ...)
+	if ok then return a end
+	return nil
+end
+
+local function Idle(e, frame)
+	local pool = e._Pool
+	if type(pool) ~= "table" or type(pool.IsIdle) ~= "function" then return false end
+	local ok, idle = pcall(pool.IsIdle, frame)
+	return ok and idle and true or false
+end
+
+-- the option rows under a frame, in the order found: { label, section, tooltip }
+local function ReadRows(e, frame, out, depth)
+	if type(frame) ~= "table" or depth > 6 or type(frame.GetChildren) ~= "function" then return end
+	local ok, children = pcall(function() return { frame:GetChildren() } end)
+	for _, c in ipairs(ok and children or {}) do
+		if type(c) == "table" and not Idle(e, c) and not c._searchIgnore and (depth > 1 or not c.IsShown or c:IsShown()) then
+			if c._isOptionRow then
+				local header = c._sectionHeader
+				local section = type(header) == "table" and type(header._sectionName) == "string" and header._sectionName or nil
+				local slots = 0
+				for _, key in ipairs({ "_leftRegion", "_midRegion", "_rightRegion" }) do
+					local region = c[key]
+					local cfg = type(region) == "table" and not Idle(e, region) and region._cfg
+					if type(cfg) == "table" and type(cfg.text) == "string" and cfg.text ~= "" then
+						slots = slots + 1
+						out[#out + 1] = { cfg.text, section, type(cfg.tooltip) == "string" and cfg.tooltip or nil }
+					end
+				end
+				if slots == 0 and type(c._labelText) == "string" and c._labelText ~= "" then
+					out[#out + 1] = { c._labelText, section, nil }
+				end
+			elseif not c._isSectionHeader then
+				-- a wrapper or a column of a split page: its rows are inside
+				ReadRows(e, c, out, depth + 1)
+			end
+		end
+	end
+end
+
+L.AddScanner({
+	addon = "EllesmereUI", label = "EllesmereUI",
+	Available = function()
+		local e = EUI()
+		return e ~= nil and type(e.Show) == "function" and type(e.SelectModule) == "function"
+			and type(e.SelectPage) == "function" and type(e.GetModuleTitle) == "function"
+			and type(e.GetActiveModule) == "function" and type(e.ADDON_ROSTER) == "table"
+	end,
+	Begin = function()
+		local e = EUI()
+		eWas = { module = Method(e, "GetActiveModule"), page = Method(e, "GetActivePage"), folded = {} }
+		-- it unfolds a sidebar group when a module in it is opened: note which were folded
+		local saved = rawget(_G, "EllesmereUIDB")
+		local folded = type(saved) == "table" and saved.sidebarCollapsed
+		for group, on in pairs(type(folded) == "table" and folded or {}) do
+			if on then eWas.folded[group] = on end
+		end
+	end,
+	Open = function() Method(EUI(), "Show") end,
+	Ready = function()
+		local e = EUI()
+		return e ~= nil and not e._openPending and type(e._tabBar) == "table" and type(e._scrollFrame) == "table"
+			and Method(e, "IsShown") and true or false
+	end,
+	Sections = function()
+		local e = EUI()
+		local keys, list = {}, {}
+		if type(e.GLOBAL_KEY) == "string" then keys[#keys + 1] = e.GLOBAL_KEY end
+		for _, entry in ipairs(e.ADDON_ROSTER) do
+			if type(entry) == "table" and type(entry.folder) == "string" then keys[#keys + 1] = entry.folder end
+		end
+		for _, key in ipairs(keys) do
+			local title = not SKIP_MODULES[key] and Method(e, "GetModuleTitle", key)
+			if type(title) == "string" and title ~= "" then list[#list + 1] = { key = key, title = Plain(title) } end
+		end
+		return list
+	end,
+	Enter = function(section)
+		local e = EUI()
+		Method(e, "SelectModule", section.key)
+		return Method(e, "GetActiveModule") == section.key
+	end,
+	Pages = function()
+		local e = EUI()
+		local list = {}
+		for _, tab in ipairs(type(e._tabBar._tabButtons) == "table" and e._tabBar._tabButtons or {}) do
+			if type(tab) == "table" and type(tab._name) == "string" and not tab._disabled and not SKIP_PAGES[tab._name] then
+				local shown = type(tab._label) == "table" and tab._label.GetText and tab._label:GetText()
+				list[#list + 1] = { name = tab._name, title = type(shown) == "string" and shown ~= "" and Plain(shown) or tab._name }
+			end
+		end
+		return list
+	end,
+	Select = function(section, page)
+		local e = EUI()
+		Method(e, "SelectPage", page.name)
+		-- a tab can be a link into another module: that page belongs there, so come back
+		if Method(e, "GetActiveModule") ~= section.key then
+			Method(e, "SelectModule", section.key)
+			return false
+		end
+		return Method(e, "GetActivePage") == page.name
+	end,
+	Read = function()
+		local e = EUI()
+		local out = {}
+		local content = type(e._scrollFrame.GetScrollChild) == "function" and e._scrollFrame:GetScrollChild()
+		-- the page in view is the shown child of the scroll area; pages kept from before are hidden
+		ReadRows(e, content, out, 1)
+		return out
+	end,
+	End = function()
+		local e = EUI()
+		if not e then return end
+		if eWas then
+			-- back to the module and page you had, which also puts the last page's preview away
+			local back = eWas.module or e.GLOBAL_KEY
+			if back and Method(e, "IsShown") then
+				Method(e, "SelectModule", back)
+				if eWas.page then Method(e, "SelectPage", eWas.page) end
+			end
+			local saved = rawget(_G, "EllesmereUIDB")
+			if type(saved) == "table" and type(saved.sidebarCollapsed) == "table" then
+				for group, on in pairs(eWas.folded) do saved.sidebarCollapsed[group] = on end
+			end
+			eWas = nil
+		end
+		Method(e, "Hide")
+	end,
+	OpenAt = function(_, page, row)
+		local e = EUI()
+		if not e then return end
+		if InCombatLockdown() then
+			Print("EllesmereUI's settings open out of combat")
+			return
+		end
+		local section = row and type(row[2]) == "string" and row[2] or nil
+		if type(e.NavigateToElementSettings) == "function" then
+			-- its own jump: the page, scrolled to the section, the row glowing
+			pcall(e.NavigateToElementSettings, e, page.m, page.p, section, nil, section and row[1] or nil)
+		else
+			Method(e, "Show")
+			C_Timer.After(0.1, function()
+				Method(e, "SelectModule", page.m)
+				Method(e, "SelectPage", page.p)
+			end)
+		end
+	end,
+})

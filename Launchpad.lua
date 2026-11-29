@@ -1447,6 +1447,35 @@ local function Build()
 		end
 	end
 
+	-- addons whose options live in their own window: Launchpad reads them off it (Scan.lua)
+	local readable = L.ScansDue and L.ScansDue(true) or {}
+	if #readable > 0 then
+		out[#out + 1] = { header = "Read addons' own windows" }
+		for _, r in ipairs(readable) do
+			local name = r.label or r.addon
+			local state, n, v = L.ScanState(r.addon)
+			local value
+			if L.ScanRunning() == r.addon then
+				value = ACCENT .. "reading...|r"
+			elseif state == "current" then
+				value = n .. " listed"
+			elseif state == "old" then
+				value = YELLOW .. n .. " listed, from " .. tostring(v) .. "|r"
+			else
+				value = GREY .. "not read yet|r"
+			end
+			out[#out + 1] = { label = "Read " .. name .. "'s options", value = value, confirm = true,
+				onClick = function() L.RunScan(r.addon) end,
+				tip = name .. " keeps its options in its own window, so the search can't see them from outside."
+					.. " Launchpad opens that window, steps through its pages for a few seconds and reads them."
+					.. "\nClick twice to read them now. Do it again when " .. name .. " updates." }
+		end
+		out[#out + 1] = { label = "Read again by itself after an update", toggle = db.autoScan == true,
+			onToggle = function(v) db.autoScan = v and true or nil; L.Changed() end,
+			tip = "A few seconds after you log in, when one of these addons has a new version. Its window opens and closes by itself."
+				.. " Off: Launchpad says so in chat once and waits for you." }
+	end
+
 	-- deep links: built in, and yours
 	local links, builtin = L.Links(), 0
 	for _, l in ipairs(links) do if not l.custom then builtin = builtin + 1 end end
@@ -1651,6 +1680,8 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		end
 	elseif cmd == "key" or cmd == "setup" then
 		L.ShowSetup()
+	elseif cmd == "scan" then
+		L.ScanCommand(rest)
 	elseif cmd == "keytest" then
 		L.KeyTest(15)
 	elseif cmd == "winkey" then
@@ -1699,9 +1730,13 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		for i, o in ipairs(owners) do owners[i] = o .. " " .. byOwner[o] end
 		print("  links: " .. (#owners > 0 and table.concat(owners, ", ") or "none") .. (custom > 0 and (", yours " .. custom) or ""))
 		if L.SettingsCounts then
-			local game, pages, text, ace = L.SettingsCounts()
+			local game, pages, text, ace, scan = L.SettingsCounts()
 			print("  settings search: game " .. game .. ", addon pages " .. pages .. ", text read off pages " .. text
-				.. ", Ace3 options " .. ace)
+				.. ", Ace3 options " .. ace .. ", read from addon windows " .. tostring(scan))
+			for _, r in ipairs(L.Scanners and L.Scanners() or {}) do
+				local state, n, v = L.ScanState(r.addon)
+				print("  scan " .. r.addon .. ": " .. state .. ", " .. n .. " options" .. (v and (", read from version " .. v) or ""))
+			end
 		end
 		for _, e in ipairs(L.Entries()) do
 			local f = e.button
@@ -1712,6 +1747,7 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 	elseif cmd == "help" then
 		Print("/launchpad: open the menu  |  /launchpad options  |  /launchpad key: pick the key that opens it"
 			.. "  |  /launchpad pin|unpin <addon>  |  /launchpad keep <addon>")
+		print("  /launchpad scan [addon]: read an addon's own options window so the search can list them")
 		print("  /launchpad gear <set>: put a gear set on  |  /launchpad spec [1|2]: switch talents (no number: the other group)"
 			.. "  - both work in macros, /lpad for short")
 		print("  /launchpad buttons: hide or show the other minimap buttons  |  /launchpad minimap: Launchpad's own button"

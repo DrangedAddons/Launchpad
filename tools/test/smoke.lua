@@ -22,7 +22,7 @@ LaunchpadCharDB = nil
 BINDINGS.F = "MOVEFORWARD"
 BINDING_NAME_MOVEFORWARD = "Move Forward"
 
-LoadAddon(ADDON_DIR, "Launchpad", { "Launchpad.lua", "Menu.lua", "Setup.lua", "SettingsSearch.lua" })
+LoadAddon(ADDON_DIR, "Launchpad", { "Launchpad.lua", "Menu.lua", "Setup.lua", "SettingsSearch.lua", "Scan.lua" })
 local L = Launchpad
 FireEvent("ADDON_LOADED", "Launchpad")
 FireEvent("PLAYER_LOGIN")
@@ -559,5 +559,142 @@ check(L.ButtonArt(tex, { frame = micro }) and drawn.atlas == "UI-HUD-MicroMenu-A
 check(L.ButtonArt(tex, {}) == false, "or Launchpad's icon when there's no button either")
 GetFileIDFromPath = nil
 
+
+section("reading an addon's own options window (EllesmereUI)")
+-- a stand-in for EllesmereUI's window: modules, page tabs, and the marks it leaves on the rows it draws
+local eModules = {
+    _EUIGlobal = { title = "Global Settings", pages = { "General" } },
+    EllesmereUIResourceBars = { title = "Resource Bars", pages = { "Bar Display", "Window Mover", "Swing Timer" } },
+    EllesmereUIQoL = { title = "Quality of Life", pages = { "Shifter" } },
+    _EUIProfiles = { title = "Profiles & Presets", pages = { "Profiles", "Presets" } },
+    _EUIPatchNotes = { title = "Patch Notes", pages = { "Patch Notes" } },
+}
+local eShown, eModule, ePage, eVisited, eNav = false, "EllesmereUIQoL", "Shifter", {}, nil
+local eContent, eIdle = NewObj("Frame", nil, UIParent), {}
+local function ERow(parent, header, label, slots)
+    local f = NewObj("Frame", nil, parent)
+    f._isOptionRow, f._labelText, f._sectionHeader = true, label, header
+    if slots then
+        f._leftRegion = { _cfg = slots[1] }
+        f._rightRegion = slots[2] and { _cfg = slots[2] } or nil
+    end
+    return f
+end
+local function EDraw(page)
+    for _, c in ipairs(eContent._children) do c._shown = false end -- pages kept from before are hidden
+    local w = NewObj("Frame", nil, eContent)
+    local head = NewObj("Frame", nil, w)
+    head._isSectionHeader, head._sectionName = true, "LAYOUT"
+    if page == "Swing Timer" then
+        ERow(w, head, "Enable Swing Timer Frame Strata", {
+            { type = "toggle", text = "Enable Swing Timer", tooltip = "One bar per weapon that can swing." },
+            { type = "dropdown", text = "Frame Strata" } })
+        ERow(w, head, "Row Height")
+        eIdle[ERow(w, head, "Left over from another page")] = true
+        ERow(w, head, "Hidden by a style")._searchIgnore = true
+        ERow(NewObj("Frame", nil, w), nil, "In a column")
+    else
+        ERow(w, head, page .. " option")
+    end
+end
+local function ETabs(key)
+    local tabs = {}
+    for i, page in ipairs(eModules[key].pages) do tabs[i] = { _name = page, _label = { GetText = function() return page end } } end
+    tabs[#tabs + 1] = { _name = "Greyed Out", _disabled = true, _label = { GetText = function() return "Greyed Out" end } }
+    return tabs
+end
+EllesmereUI = {
+    GLOBAL_KEY = "_EUIGlobal",
+    ADDON_ROSTER = { { folder = "EllesmereUIResourceBars" }, { folder = "EllesmereUIQoL" }, { folder = "EllesmereUINotInstalled" } },
+    _tabBar = { _tabButtons = {} },
+    _scrollFrame = { GetScrollChild = function() return eContent end },
+    _Pool = { IsIdle = function(f) return eIdle[f] or false end },
+    Show = function() eShown = true end,
+    Hide = function() eShown = false end,
+    IsShown = function() return eShown end,
+    GetModuleTitle = function(_, key) return eModules[key] and eModules[key].title end,
+    GetActiveModule = function() return eModule end,
+    GetActivePage = function() return ePage end,
+    NavigateToElementSettings = function(_, m, p, s, _, glow) eNav = m .. "/" .. p .. "/" .. tostring(s) .. "/" .. tostring(glow) end,
+}
+function EllesmereUI:SelectModule(key)
+    if not eModules[key] then return end
+    eModule = key
+    self._tabBar._tabButtons = ETabs(key)
+    self:SelectPage(eModules[key].pages[1])
+end
+function EllesmereUI:SelectPage(page)
+    if page == "Window Mover" then -- a tab that is a link into another module
+        eModule, page = "EllesmereUIQoL", "Shifter"
+        self._tabBar._tabButtons = ETabs(eModule)
+    end
+    ePage = page
+    eVisited[#eVisited + 1] = eModule .. "/" .. page
+    EDraw(page)
+end
+VERSIONS = { EllesmereUI = "9.9.6" }
+local function RunTimers()
+    for _ = 1, 50 do
+        FlushTimers()
+        if not L.ScanRunning() then break end
+    end
+end
+check(L.ScanState("EllesmereUI") == "none", "nothing is known of EllesmereUI's options before a scan")
+COMBAT = true
+SlashCmdList.LAUNCHPAD("scan")
+check(not L.ScanRunning() and printed("has to wait until you're out of combat"), "a scan won't start in combat")
+COMBAT = false
+PRINTED = {}
+SlashCmdList.LAUNCHPAD("scan")
+check(L.ScanRunning() == "EllesmereUI" and eShown, "/launchpad scan opens its window and starts reading")
+COMBAT = true
+RunTimers()
+check(not L.ScanRunning() and not eShown and printed("stopped reading EllesmereUI's options: a fight started") and db.scans == nil,
+    "a fight starting stops the scan, closes the window and keeps nothing half-read")
+COMBAT = false
+eVisited, PRINTED = {}, {}
+SlashCmdList.LAUNCHPAD("scan ellesmere")
+RunTimers()
+local seenPages = table.concat(eVisited, ", ")
+check(not L.ScanRunning() and printed("of EllesmereUI's options read from 4 pages"), "a scan runs through to the end", PRINTED[#PRINTED])
+check(not seenPages:find("Profiles") and not seenPages:find("Patch Notes") and not seenPages:find("Greyed Out"),
+    "without going near Profiles, patch notes or a greyed-out tab", seenPages)
+check(not eShown and eModule == "EllesmereUIQoL" and ePage == "Shifter", "then puts the window back where it was and closes it",
+    eModule .. "/" .. tostring(ePage))
+local kept = db.scans and db.scans.EllesmereUI
+check(kept and kept.v == "9.9.6" and kept.n == 7 and L.ScanState("EllesmereUI") == "current", "what it read is kept with the version", kept and kept.n)
+Search("swing")
+check(Results():find("#ELLESMEREUI SETTINGS %[5%], Swing Timer %(Resource Bars%), Enable Swing Timer %(Resource Bars > Swing Timer > Layout%)"),
+    "and the search lists it: the page first, then its options with where they are", Results())
+check(not Results():find("Left over") and not Results():find("Hidden by a style") and Results():find("In a column"),
+    "rows parked for reuse and rows it hides are left out; a row inside a column is found", Results())
+check(not Results():find("Window Mover"), "a tab that links into another module isn't listed under this one", Results())
+local eRow
+for _, s in ipairs(LaunchpadMenu.slots) do
+    if s:IsShown() and s.text:IsShown() and s.text:GetText() == "Enable Swing Timer" and s.note:GetText():find("Resource Bars") then eRow = s end
+end
+eRow._scripts.OnClick(eRow, "LeftButton")
+check(eNav == "EllesmereUIResourceBars/Swing Timer/LAYOUT/Enable Swing Timer", "a click opens EllesmereUI on that row", eNav)
+Search("one bar per weapon")
+check(Results():find("Enable Swing Timer"), "an option is found by its tooltip too", Results())
+L.HideMenu()
+L.panel:Toggle()
+local scanRow
+for _, e in ipairs(L.panel.entries) do if e.label == "Read EllesmereUI's options" then scanRow = e end end
+check(scanRow and scanRow.value == "7 listed" and scanRow.confirm, "the settings window has a row to read them again", scanRow and scanRow.value)
+VERSIONS.EllesmereUI = "9.9.7"
+L.panel:Refresh()
+for _, e in ipairs(L.panel.entries) do if e.label == "Read EllesmereUI's options" then scanRow = e end end
+check(L.ScanState("EllesmereUI") == "old" and scanRow.value:find("7 listed, from 9.9.6"), "and says when EllesmereUI has updated since", scanRow.value)
+L.panel:Hide()
+Search("swing")
+check(Results():find("ELLESMEREUI SETTINGS"), "the old listing still serves until it's read again")
+L.HideMenu()
+EllesmereUI = nil
+FireEvent("ADDON_LOADED", "Whatever")
+Search("swing")
+check(not Results():find("ELLESMEREUI"), "with EllesmereUI not loaded its options aren't offered", Results())
+L.HideMenu()
+VERSIONS = nil
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

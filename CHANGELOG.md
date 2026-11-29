@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+- **Launchpad can read an addon's own options window, in game.** Some addons keep their options in a window of their own, where the search can't see them from outside. Launchpad now opens that window itself, steps through its pages and reads the options off them, the way you would. What it read is saved with the addon's version and listed in the search from then on. When the addon updates, one more scan brings it up to date: no new Launchpad needed.
+- **EllesmereUI is the first.** `/launchpad scan`, or "Read EllesmereUI's options" in Launchpad's settings, opens EllesmereUI, goes through every module and page for a few seconds, and closes it again where you had it. After that "swing" finds Enable Swing Timer under EllesmereUI settings, with where it lives (Resource Bars > Swing Timer > Layout), and a click opens EllesmereUI on that row. Options are found by name, by section and by tooltip.
+  - Not read: the Profiles & Presets module and patch notes, options folded under "show less common", and on a page with a selector (which bar, which unit) only the one in view.
+  - Nothing of EllesmereUI's is replaced or hooked. Launchpad calls what it offers and reads what it has drawn.
+- **A scan only runs when you ask**, never in combat, and stops if a fight starts or you close the window. Launchpad tells you once in chat when an addon's options aren't read yet or it has updated. "Read again by itself after an update" in the settings does it for you a few seconds after login.
+- **Other addons can be added without a new mechanism.** The scanner is the same for every addon; what differs is a short recipe saying how to work that addon's window (`Launchpad.AddScanner`, described in Scan.lua). An addon's author, or anyone, can supply one.
+
 ## 0.11.0
 - **The search box edits like any text box.** Left and Right move the cursor, Home and End jump to the ends, and Ctrl with Left or Right moves a word at a time. Hold Shift with any of them to select. Typing goes in at the cursor and replaces a selection; Backspace and Delete remove the selection, or the character (with Ctrl, the word) before or after the cursor. A click puts the cursor there and a Shift-click selects up to it. Held arrows and Delete repeat.
   - Right with the cursor at the end of the text still opens the selected addon's jump list.
