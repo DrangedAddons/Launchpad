@@ -12,6 +12,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - **Gear sets:** click one to put it on. In combat it goes on when the fight ends. New sets, updates and deletes from the settings window.
 - **Talents:** with dual spec learned, click a talent group to switch. A talent group can have a gear set that goes on whenever you switch to it.
 - **Links:** pages inside addons, run through the addon's own slash command. Found by the search, or from the arrow on an addon's row. Add your own in the settings as `Name = /command`.
+- **Settings search:** three or more letters also search settings by name: the game's Settings window, addons built on Ace3, and EllesmereUI. Each source gets its own heading, and a click opens that page (out of combat). Addons that draw their own settings page are found by the page's name only.
 - **ItemTree search:** with ItemTree installed, three or more letters also search its items, recipes, NPCs, quests, vendors, zones, nodes and sets, each under its own heading. A "+N more" row lists more of that kind. A result opens in ItemTree. Without ItemTree the results say so.
 
 ## Using it
@@ -30,7 +31,8 @@ Settings are account-wide, except which gear set each talent group wears: that's
 Launchpad needs no other addon. It works without any of these and does more with them:
 
 - **ItemTree:** the search finds items, recipes, NPCs, quests, vendors and zones through it.
-- **EllesmereUI:** its Minimap module is told which buttons Launchpad hides, the Spellbook and Talents tiles use its classic windows when those are on, and the menu uses its Expressway font when LibSharedMedia has it.
+- **Ace3 addons:** their options show in the search (read from AceConfigRegistry).
+- **EllesmereUI:** its options show in the search (Launchpad listens to the function its own search registers options with, an internal one that could change), its Minimap module is told which buttons Launchpad hides, the Spellbook and Talents tiles use its classic windows when those are on, and the menu uses its Expressway font when LibSharedMedia has it.
 - **DrangedHub 0.2.4 or later:** its minimap switches read and change what Launchpad hides.
 - **Satchel:** gets to re-hide its own addons' buttons when Launchpad hands buttons back.
 - **Built-in links** exist for Bazaar, Chronicle, DropTracker, FarmLog, HookAndCook, Whereabouts, Errand, Sweep, Chime, Bloom, LingoMute, Herald, Satchel, FojjiCore, Questie and Nova Instance Tracker. A link only shows while its addon's command exists.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+- **Search finds settings.** Type a word such as "swing" and the results list the options that mention it, from the game and from your addons, each under its own heading: Game settings, EllesmereUI settings, a heading per addon, and Addon settings pages. A click opens that page. Nothing is listed by hand: whatever you install is read from the same three places.
+  - **The game's Settings window:** every page, and every setting on a page the game lays out, found by its name, its description and the game's own search words. A click opens the page scrolled to that setting. An addon page the addon draws itself is found by its name only.
+  - **Ace3 addons:** every option and group an addon registers with AceConfig, by name and description. A click opens that addon's options on the right page.
+  - **EllesmereUI:** the options on the pages it has built so far this session, and a row that hands your text to EllesmereUI's own search, which then builds the rest. A click opens EllesmereUI on that row.
+- Six results show under each settings heading, with a "+N more" row for the rest. A page whose name matches comes before the options on it.
+- The game's settings and EllesmereUI's don't open in combat; Launchpad says so instead.
+- "Search game and addon settings" in the settings window turns this off. `/launchpad debug` prints how many settings it knows from each place.
+- An addon with a hand-made settings window (no Ace3, no game layout) can't be read. It can add its own results with `Launchpad.AddSearchProvider`.
+
 ## 0.7.0
 - **Pick the key in a window.** The first time Launchpad runs with no key set, a setup window opens: click the box and press a key, with Shift, Ctrl or Alt held if you like. Mouse buttons 3 to 5 work too. The key is bound and saved there and then, with no trip to the game's key bindings. A key something else uses asks for a second press before it's taken. `/launchpad key` or the "Key to open it" row in the settings opens the window again.
 - **The Windows key from the same window.** It explains why the Windows key can't be a normal binding, has the switch for Launchpad's own listener, and turns the listener on by itself if you press the Windows key in the box and the game reports it.
