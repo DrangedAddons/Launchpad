@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+- **The search box edits like any text box.** Left and Right move the cursor, Home and End jump to the ends, and Ctrl with Left or Right moves a word at a time. Hold Shift with any of them to select. Typing goes in at the cursor and replaces a selection; Backspace and Delete remove the selection, or the character (with Ctrl, the word) before or after the cursor. A click puts the cursor there and a Shift-click selects up to it. Held arrows and Delete repeat.
+  - Right with the cursor at the end of the text still opens the selected addon's jump list.
+  - Text wider than the box slides to keep the cursor in view.
+  - There's no copy or paste: only the game's own edit boxes can reach the clipboard.
+- **The menu can be moved.** Drag it by its footer or any empty part and it opens there from then on. `/launchpad reset` sends it back to its minimap button.
+- **Fixed: the Achievements tile had no icon.** Its icon isn't in this client. A tile now uses the first of its icons the client has, and failing that the art of the game's own button, so a tile is never blank.
+
 ## 0.10.0
 - **Settings search reads every addon the same way, with nothing addon-specific.** The EllesmereUI listener is gone, and so is the "Search EllesmereUI for..." row that showed on every search.
 - **Reads the text off each addon's own settings page.** A page under Options > AddOns that an addon draws itself used to be found by its name only. Launchpad now reads the labels on it (tick boxes, buttons, headings), so "casts" finds "Warn below five casts" on CastCount's page, and a click opens the page.

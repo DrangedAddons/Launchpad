@@ -270,7 +270,13 @@ local function WindowIcon(tex, w)
 		local horde = UnitFactionGroup and UnitFactionGroup("player") == "Horde"
 		tex:SetTexture("Interface\\Icons\\" .. (horde and "INV_BannerPVP_01" or "INV_BannerPVP_02"))
 	else
-		tex:SetTexture(w.icon)
+		-- the first of its icons this client has; else the game's own button art for it
+		local icon = L.FirstIcon(w.icon, w.def and w.def.icons)
+		if icon then
+			tex:SetTexture(icon)
+		elseif not L.ButtonArt(tex, w) then
+			tex:SetTexture(L.ICON)
+		end
 	end
 end
 
@@ -497,50 +503,115 @@ end
 
 -- ---------------------------------------------------------------------------
 -- The search box: typed by Launchpad itself while the menu has the keyboard.
--- Ctrl+A (or a double-click) selects it all: Backspace or Delete then clear it,
--- and typing replaces it. Ctrl+Backspace deletes a word. The game doesn't repeat
--- a held key for a frame (only for its own edit boxes), so Backspace, Up and Down
--- repeat here: after REPEAT_DELAY, every REPEAT_RATE, until the key comes up.
+-- It edits like any text box. Left and Right move the cursor (with Ctrl, a
+-- word at a time), Home and End jump to the ends, and Shift with any of them
+-- selects. Ctrl+A or a double-click selects it all; a click puts the cursor
+-- there and a Shift-click selects up to there. Typing replaces what's selected;
+-- Backspace and Delete remove it, or else the character (with Ctrl, the word)
+-- before or after the cursor. There's no copy or paste: only the game's own
+-- edit boxes reach the clipboard.
+-- Right with the cursor at the end of the text opens the selected addon's jump
+-- list.
+-- The game doesn't repeat a held key for a frame (only for its own edit boxes),
+-- so Backspace, Delete and the arrows repeat here: after REPEAT_DELAY, every
+-- REPEAT_RATE, until the key comes up.
 -- ---------------------------------------------------------------------------
 local REPEAT_DELAY, REPEAT_RATE = 0.45, 0.045
-local REPEATS = { BACKSPACE = true, UP = true, DOWN = true }
-local selectAll = false
+local REPEATS = { BACKSPACE = true, DELETE = true, UP = true, DOWN = true, LEFT = true, RIGHT = true }
 local held, heldNext -- the key being held, and when it next repeats
+-- positions are byte offsets into the text, 0 to #query, always between two characters
+local cursor = 0 -- where typing goes
+local anchor     -- the other end of the selection, or nil
+local scroll = 0 -- how much of a long text has moved out of the box on the left
 
--- the search text as drawn: all of it while it fits the box, else its end after two dots, so what
--- you're typing (or a long name a shift-click sent) never runs out of the box
-local function FitQuery(sb)
-	sb.text:SetText(query)
-	local room = (tonumber(sb:GetWidth()) or 0) - 36
-	if room < 40 then return end
-	local tail, guard = query, 0
-	while (tonumber(sb.text:GetStringWidth()) or 0) > room and #tail > 1 and guard < 120 do
-		tail = tail:gsub("^[%z\1-\127\194-\244][\128-\191]*", "")
-		sb.text:SetText(".." .. tail)
-		guard = guard + 1
-	end
+-- the position after the character that starts at i, and before the one that ends at i
+local function After(s, i)
+	if i >= #s then return #s end
+	local b = s:byte(i + 1)
+	local n = b >= 240 and 4 or b >= 224 and 3 or b >= 192 and 2 or 1
+	return math.min(#s, i + n)
 end
 
+local function Before(s, i)
+	if i <= 0 then return 0 end
+	local j = i
+	while j > 1 do
+		local b = s:byte(j)
+		if b < 128 or b >= 192 then break end
+		j = j - 1
+	end
+	return j - 1
+end
+
+-- the start of the word before i, and the start of the word after it
+local function WordBefore(s, i)
+	while i > 0 and s:sub(i, i):find("%s") do i = i - 1 end
+	while i > 0 and not s:sub(i, i):find("%s") do i = i - 1 end
+	return i
+end
+
+local function WordAfter(s, i)
+	local n = #s
+	while i < n and not s:sub(i + 1, i + 1):find("%s") do i = i + 1 end
+	while i < n and s:sub(i + 1, i + 1):find("%s") do i = i + 1 end
+	return i
+end
+
+-- both ends of the selection, or nothing
+local function Selection()
+	if anchor and anchor ~= cursor then return math.min(anchor, cursor), math.max(anchor, cursor) end
+end
+
+-- how wide a piece of the text is drawn (measured with a dot after it: a space at the end counts)
+local function Width(sb, s)
+	if s == "" then return 0 end
+	sb.measure:SetText(".")
+	local dot = tonumber(sb.measure:GetStringWidth()) or 0
+	sb.measure:SetText(s .. ".")
+	return math.max(0, (tonumber(sb.measure:GetStringWidth()) or 0) - dot)
+end
+
+-- draw the text, the cursor and the selection. A text wider than the box slides so the
+-- cursor is always in it: nothing is drawn outside the box.
 local function ShowQuery()
 	local sb = menu.search
-	FitQuery(sb)
+	local room = math.max((tonumber(sb:GetWidth()) or 0) - 36, 40)
+	if cursor < scroll then scroll = cursor end
+	while scroll < cursor and Width(sb, query:sub(scroll + 1, cursor)) > room do scroll = After(query, scroll) end
+	while scroll > 0 and Width(sb, query:sub(Before(query, scroll) + 1)) <= room do scroll = Before(query, scroll) end
+	sb.text:SetWidth(room)
+	sb.text:SetText(query:sub(scroll + 1))
 	sb.hint:SetShown(query == "" and not typing)
-	local all = selectAll and query ~= ""
-	sb.selection:SetShown(all)
-	if all then sb.selection:SetWidth((sb.text:GetStringWidth() or 0) + 3) end
-	sb.caret:SetShown(typing and not all)
+	local a, b = Selection()
+	if a then
+		local x1 = a > scroll and Width(sb, query:sub(scroll + 1, a)) or 0
+		local x2 = math.min(room, Width(sb, query:sub(scroll + 1, b)))
+		sb.selection:ClearAllPoints()
+		sb.selection:SetPoint("LEFT", sb.text, "LEFT", x1 - 1, 0)
+		sb.selection:SetWidth(math.max(2, x2 - x1 + 2))
+	end
+	sb.selection:SetShown(a ~= nil)
+	sb.caret:ClearAllPoints()
+	sb.caret:SetPoint("LEFT", sb.text, "LEFT", math.min(room, Width(sb, query:sub(scroll + 1, cursor))) + 1, 0)
+	sb.caret:SetShown(typing and not a)
+	sb.blink = 0
 end
 
-local function SetQuery(q)
-	query = q or ""
-	selectAll = false
+-- the text changed: the list starts from the top again
+local function Edited()
 	offset = 0
 	ShowQuery()
 	Refresh()
 end
 
+local function SetQuery(q)
+	query = q or ""
+	cursor, anchor, scroll = #query, nil, 0
+	Edited()
+end
+
 local function SelectAll()
-	selectAll = query ~= ""
+	if query ~= "" then anchor, cursor = 0, #query else anchor = nil end
 	ShowQuery()
 end
 
@@ -552,21 +623,93 @@ local function StartTyping()
 end
 
 local function StopTyping()
-	typing, held, selectAll = false, nil, false
+	typing, held, anchor = false, nil, nil
 	menu:EnableKeyboard(false)
 	ShowQuery()
 end
 
--- Backspace: the selection, a word (with Ctrl), or the last character (however many bytes it takes)
-local function Backspace()
-	if query == "" then return end
-	if selectAll then
-		SetQuery("")
-	elseif IsControlKeyDown() then
-		SetQuery((query:gsub("%s+$", ""):gsub("%S+$", "")))
-	else
-		SetQuery((query:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")))
+-- take the selection out of the text (true if there was one)
+local function DeleteSelection()
+	local a, b = Selection()
+	if not a then return false end
+	query = query:sub(1, a) .. query:sub(b + 1)
+	cursor, anchor = a, nil
+	return true
+end
+
+-- type text at the cursor, over the selection if there is one, up to the search's length
+local function Insert(text)
+	local changed = DeleteSelection()
+	local room = MAX_QUERY - #query
+	if room > 0 and text ~= "" then
+		if #text > room then
+			text = text:sub(1, room)
+			-- not through the middle of a character
+			while #text > 0 and After(text, Before(text, #text)) ~= #text do text = text:sub(1, Before(text, #text)) end
+			local last = Before(text, #text)
+			local b = text:byte(last + 1)
+			if b and b >= 192 and #text - last < (b >= 240 and 4 or b >= 224 and 3 or 2) then text = text:sub(1, last) end
+		end
+		query = query:sub(1, cursor) .. text .. query:sub(cursor + 1)
+		cursor = cursor + #text
+		changed = changed or text ~= ""
 	end
+	if changed then Edited() end
+end
+
+-- Backspace and Delete: the selection, else the character (with Ctrl, the word) before or after the cursor
+local function Backspace()
+	if DeleteSelection() then return Edited() end
+	if cursor == 0 then return end
+	local to = IsControlKeyDown() and WordBefore(query, cursor) or Before(query, cursor)
+	query = query:sub(1, to) .. query:sub(cursor + 1)
+	cursor = to
+	Edited()
+end
+
+local function Delete()
+	if DeleteSelection() then return Edited() end
+	if cursor >= #query then return end
+	local to = IsControlKeyDown() and WordAfter(query, cursor) or After(query, cursor)
+	query = query:sub(1, cursor) .. query:sub(to + 1)
+	Edited()
+end
+
+-- move the cursor to a position; with Shift held the selection grows or shrinks to it
+local function MoveTo(to)
+	if IsShiftKeyDown() then anchor = anchor or cursor else anchor = nil end
+	cursor = to
+	if anchor == cursor then anchor = nil end
+	ShowQuery()
+end
+
+-- Left, Right, Home and End
+local function MoveCursor(key)
+	local a, b = Selection()
+	local shift, ctrl = IsShiftKeyDown(), IsControlKeyDown()
+	if key == "HOME" then
+		MoveTo(0)
+	elseif key == "END" then
+		MoveTo(#query)
+	elseif key == "LEFT" then
+		-- without Shift a selection collapses to its near end
+		MoveTo((a and not shift) and a or (ctrl and WordBefore(query, cursor) or Before(query, cursor)))
+	else
+		MoveTo((a and not shift) and b or (ctrl and WordAfter(query, cursor) or After(query, cursor)))
+	end
+end
+
+-- a click in the box, x pixels from the start of the drawn text: the cursor goes to the nearest gap
+local function ClickAt(x)
+	local sb = menu.search
+	local best, bestGap, i = scroll, math.huge, scroll
+	while true do
+		local gap = math.abs(Width(sb, query:sub(scroll + 1, i)) - x)
+		if gap < bestGap then best, bestGap = i, gap end
+		if i >= #query then break end
+		i = After(query, i)
+	end
+	MoveTo(best)
 end
 
 -- the key (with its modifiers) is Launchpad's own key binding: it closes the menu, as it opened it
@@ -606,14 +749,17 @@ local function OnKeyDown(self, key, isRepeat)
 	elseif key == "BACKSPACE" then
 		Backspace()
 	elseif key == "DELETE" then
-		if selectAll then SetQuery("") end
+		Delete()
 	elseif JumpKey(key) then
 		-- an open jump list took it
 		return
-	elseif key == "RIGHT" then
-		-- the selected addon's jump list
+	elseif key == "RIGHT" and cursor == #query and not Selection() and not IsShiftKeyDown() and not IsControlKeyDown() then
+		-- nowhere further to go in the text: the selected addon's jump list
+		held = nil
 		local row = selected and slots[selected - offset]
 		if row and row:IsShown() and row.item and row.item.entry then ShowJump(row, true) end
+	elseif key == "LEFT" or key == "RIGHT" or key == "HOME" or key == "END" then
+		MoveCursor(key)
 	elseif key == "ESCAPE" then
 		if query ~= "" then SetQuery("") else self:Hide() end
 	elseif key == "ENTER" or key == "NUMPADENTER" then
@@ -624,12 +770,6 @@ local function OnKeyDown(self, key, isRepeat)
 		Move(1)
 	elseif key == "TAB" then
 		Move(IsShiftKeyDown() and -1 or 1)
-	elseif key == "HOME" or key == "END" or key == "LEFT" then
-		-- the text stays; the selection goes
-		if selectAll then
-			selectAll = false
-			ShowQuery()
-		end
 	end
 end
 
@@ -653,11 +793,7 @@ local function OnChar(_, ch)
 	-- Ctrl and Alt with a letter are commands (Ctrl+A), not typing
 	if IsControlKeyDown() or IsAltKeyDown() then return end
 	if not typing then return end
-	if selectAll then
-		SetQuery(ch)
-	elseif #query < MAX_QUERY then
-		SetQuery(query .. ch)
-	end
+	Insert(ch)
 end
 
 -- ---------------------------------------------------------------------------
@@ -1085,6 +1221,9 @@ local function CreateMenu()
 	sb.selection:SetHeight(16)
 	sb.selection:SetPoint("LEFT", sb.text, "LEFT", -1, 0)
 	sb.selection:Hide()
+	-- never shown: measures pieces of the text, for the cursor and the selection
+	sb.measure = Text(sb, 13, C.text)
+	sb.measure:Hide()
 	sb.hint = Text(sb, 13, C.text3)
 	sb.hint:SetPoint("LEFT", sb, "LEFT", 24, 0)
 	sb.hint:SetText("Search addons, settings, game windows, gear and talents")
@@ -1095,7 +1234,12 @@ local function CreateMenu()
 		self.caret:SetAlpha(self.blink < 0.55 and 1 or 0)
 		RepeatHeld()
 	end)
-	sb:SetScript("OnClick", function() StartTyping() end)
+	sb:SetScript("OnClick", function(self)
+		StartTyping()
+		-- the cursor goes where the click was (with Shift, the selection reaches there)
+		local left, scale, x = self.text:GetLeft(), self:GetEffectiveScale(), GetCursorPosition()
+		if left and x and scale and scale > 0 then ClickAt(x / scale - left) end
+	end)
 	sb:SetScript("OnDoubleClick", function()
 		StartTyping()
 		SelectAll()
@@ -1104,6 +1248,7 @@ local function CreateMenu()
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine("Search", 1, 1, 1)
 		GameTooltip:AddLine("Type, or shift-click an item, a link in chat or a quest to search for it.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine("It edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word.", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
 	sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1181,6 +1326,29 @@ local function CreateMenu()
 		function() menu:Hide(); L.OpenOptions() end)
 	foot.settings:SetPoint("RIGHT", foot.reload, "LEFT", -2, 0)
 	menu.foot = foot
+
+	-- drag the menu by its footer or any empty part of it: it opens there from then on
+	-- (/launchpad reset puts it back at the minimap button)
+	menu:SetMovable(true)
+	menu:RegisterForDrag("LeftButton")
+	menu:SetScript("OnDragStart", function(self)
+		-- the game windows' tiles are laid over the menu by position: out of the way while it moves
+		HideSecure()
+		HideJump()
+		self:StartMoving()
+	end)
+	menu:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local left, top = self:GetLeft(), self:GetTop()
+		if left and top and L.db then
+			L.db.menuPos = { x = left, y = top }
+			-- anchored by its top left corner, so it stays put as its size changes
+			self:ClearAllPoints()
+			self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+			self.tipLeft = left + (self:GetWidth() or W) / 2 > (UIParent:GetWidth() or 0) / 2
+		end
+		LayoutSecure()
+	end)
 
 	menu:EnableMouseWheel(true)
 	menu:SetScript("OnMouseWheel", function(_, delta)
@@ -1443,9 +1611,22 @@ HideSecure = function()
 	end
 end
 
--- open towards the middle of the screen from the button, its edge in line with the button's
+-- where you dragged the menu to (its top left corner, from the screen's bottom left), or nil
+local function SavedPlace()
+	local pos = L.db and L.db.menuPos
+	if type(pos) == "table" and tonumber(pos.x) and tonumber(pos.y) then return pos.x, pos.y end
+end
+
+-- open towards the middle of the screen from the button, its edge in line with the button's;
+-- or where you last dragged it to
 local function Place(anchor)
 	menu:ClearAllPoints()
+	local px, py = SavedPlace()
+	if px then
+		menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", px, py)
+		menu.tipLeft = px + (W + SIDE_W) / 2 > (UIParent:GetWidth() or 0) / 2
+		return
+	end
 	local x, y = anchor and anchor.GetCenter and anchor:GetCenter()
 	local w, h = UIParent:GetWidth(), UIParent:GetHeight()
 	if anchor and type(x) == "number" and type(y) == "number" and w and h and w > 0 then
@@ -1472,6 +1653,7 @@ function L.ShowMenu(how, anchor)
 	-- the slash commands links run: read again when an addon has loaded since the last look
 	if L.slashStale then L.SlashMap(true) end
 	offset, selected, query, swallowChar = 0, nil, "", false
+	cursor, anchor, scroll = 0, nil, 0
 	-- other addons' results may have changed since the menu was last open
 	providerCache, providerMore, pendingQuery = {}, {}, nil
 	fighting = InCombatLockdown() and true or false
@@ -1518,5 +1700,7 @@ L.UI = { Fill = Fill, Border = Border, Text = Text, C = C, accent = { AR, AG, AB
 -- for tests and /launchpad debug
 function L.MenuItems() return items, sideItems end
 function L.SetQuery(q) if menu then SetQuery(q) end end
+function L.SearchState() return query, cursor, Selection() end
+function L.SearchClick(x) if menu then StartTyping() ClickAt(x) end end
 function L.Typing() return typing end
 function L.StartTyping() if menu then StartTyping() end end

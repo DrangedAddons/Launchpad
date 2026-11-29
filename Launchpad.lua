@@ -728,7 +728,9 @@ local GAME = {
 	{ key = "quests", label = "Quests", icon = I("INV_Misc_Book_08"), click = { "QuestLogMicroButton" } },
 	{ key = "map", label = "Map", icon = I("INV_Misc_Map_01"), click = { "WorldMapMicroButton" },
 		can = function() return ToggleWorldMap ~= nil end, call = function() ToggleWorldMap() end },
-	{ key = "achievements", label = "Achievements", icon = I("INV_Misc_Trophy_01"), click = { "AchievementMicroButton" } },
+	{ key = "achievements", label = "Achievements", icon = I("Achievement_General"),
+		icons = { I("Achievement_Level_60"), I("INV_Misc_Trophy_Argent"), I("INV_Jewelry_Talisman_07") },
+		click = { "AchievementMicroButton" } },
 	{ key = "statistics", label = "Statistics", icon = I("INV_Misc_Note_04"), micro = "AchievementMicroButton",
 		tabFrame = "AchievementFrame", tab = { "statistic" } },
 	{ key = "collections", label = "Collections", icon = I("Ability_Mount_RidingHorse"), click = { "CollectionsMicroButton" } },
@@ -750,6 +752,40 @@ local GAME = {
 	{ key = "help", label = "Help", icon = I("INV_Misc_QuestionMark"), click = { "HelpMicroButton" } },
 }
 L.GAME = GAME
+
+-- A tile's icon: the first of these the client has the art for. Not every client has every icon
+-- (a missing one draws as nothing), and GetFileIDFromPath says which exist. Where the client
+-- can't say, the first is taken as it always was.
+function L.FirstIcon(icon, others)
+	if type(icon) ~= "string" or not GetFileIDFromPath then return icon end
+	local list = { icon }
+	for _, other in ipairs(type(others) == "table" and others or {}) do list[#list + 1] = other end
+	for _, path in ipairs(list) do
+		local ok, id = pcall(GetFileIDFromPath, path)
+		if ok and id then return path end
+	end
+	return nil
+end
+
+-- the art of the game's own button for a window (its micro menu button), when no icon will do
+function L.ButtonArt(tex, w)
+	local b = w and w.frame
+	local art = type(b) == "table" and b.GetNormalTexture and b:GetNormalTexture()
+	if type(art) ~= "table" then return false end
+	local atlas = art.GetAtlas and art:GetAtlas()
+	if type(atlas) == "string" and atlas ~= "" and tex.SetAtlas then
+		tex:SetAtlas(atlas)
+		tex:SetTexCoord(0, 1, 0, 1)
+		return true
+	end
+	local file = art.GetTexture and art:GetTexture()
+	if file then
+		tex:SetTexture(file)
+		if art.GetTexCoord then tex:SetTexCoord(art:GetTexCoord()) end
+		return true
+	end
+	return false
+end
 
 -- more words that find a window in the menu's search (its name finds it too)
 local WORDS = {
@@ -1623,7 +1659,9 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 			.. (db.winKey and " (if nothing happens, the game doesn't see that key: try /launchpad keytest)" or ""))
 	elseif cmd == "reset" then
 		if L.panel then L.panel:ResetPosition() end
-		Print("settings window back to its default place")
+		db.menuPos = nil
+		L.HideMenu()
+		Print("the settings window is back in its default place, and the menu opens at its button again")
 	elseif cmd == "debug" then
 		local minors = LibStub and LibStub.minors or {}
 		Print(L.version .. "  LibDBIcon " .. tostring(minors["LibDBIcon-1.0"] or DBI ~= nil)

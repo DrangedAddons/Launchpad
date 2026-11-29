@@ -443,15 +443,121 @@ check(Box() == "Monstrous Glaive of the Extremely Long", "while a chat box has t
 GetCurrentKeyBoardFocus = nil
 FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
 check(not LaunchpadMenu:IsShown(), "a plain click outside still closes the menu")
--- text wider than the box shows its end
+L.HideMenu()
+
+section("the search box edits like a text box")
 L.ToggleMenu("click")
 L.StartTyping()
+local sb = LaunchpadMenu.search
+local function Key(k) LaunchpadMenu._scripts.OnKeyDown(LaunchpadMenu, k) end
+local function Type(text) for ch in text:gmatch(".") do LaunchpadMenu._scripts.OnChar(LaunchpadMenu, ch) end end
+local function With(mod, fn) MODS[mod] = true; fn(); MODS[mod] = false end
+local function State()
+    local q, c, a, b = L.SearchState()
+    return q .. "|" .. c .. "|" .. tostring(a) .. "-" .. tostring(b)
+end
+Type("swing timer")
+check(State() == "swing timer|11|nil-nil", "typing leaves the cursor at the end", State())
+Key("LEFT") Key("LEFT")
+check(State() == "swing timer|9|nil-nil", "Left moves the cursor", State())
+Type("X")
+check(State() == "swing timXer|10|nil-nil", "typing goes in at the cursor", State())
+Key("BACKSPACE")
+check(State() == "swing timer|9|nil-nil", "Backspace removes the character before it", State())
+Key("DELETE")
+check(State() == "swing timr|9|nil-nil", "Delete the one after", State())
+Type("e")
+Key("HOME")
+check(State() == "swing timer|0|nil-nil", "Home goes to the start", State())
+With("ctrl", function() Key("RIGHT") end)
+check(State() == "swing timer|6|nil-nil", "Ctrl+Right to the next word", State())
+With("shift", function() Key("END") end)
+check(State() == "swing timer|11|6-11" and sb.selection:IsShown() and not sb.caret:IsShown(), "Shift+End selects to the end", State())
+check(sb.selection:GetWidth() == 5 * 7 + 2 and sb.selection._points[1][4] == 6 * 7 - 1, "the highlight covers just those letters",
+    sb.selection:GetWidth())
+Type("bar")
+check(State() == "swing bar|9|nil-nil" and not sb.selection:IsShown(), "typing replaces the selection", State())
+With("shift", function() Key("HOME") end)
+check(State() == "swing bar|0|0-9", "Shift+Home selects back to the start", State())
+Key("RIGHT")
+check(State() == "swing bar|9|nil-nil" and not (LaunchpadJumpList and LaunchpadJumpList:IsShown()),
+    "Right with a selection goes to its end, and opens no jump list", State())
+With("shift", function() Key("LEFT") Key("LEFT") end)
+check(State() == "swing bar|7|7-9", "Shift+Left selects a character at a time", State())
+With("shift", function() Key("RIGHT") end)
+check(State() == "swing bar|8|8-9", "and Shift+Right gives one back", State())
+Key("LEFT")
+check(State() == "swing bar|8|nil-nil", "Left with a selection goes to its start", State())
+With("shift", function() With("ctrl", function() Key("LEFT") end) end)
+check(State() == "swing bar|6|6-8", "Ctrl+Shift+Left selects back to the start of the word", State())
+Key("DELETE")
+check(State() == "swing r|6|nil-nil", "Delete removes the selection", State())
+With("ctrl", function() Key("BACKSPACE") end)
+check(State() == "r|0|nil-nil", "Ctrl+Backspace removes the word before the cursor", State())
+With("ctrl", function() Key("A") end)
+Type("abcdef")
+check(State() == "abcdef|6|nil-nil", "Ctrl+A then typing replaces it all", State())
+L.SearchClick(21)
+check(State() == "abcdef|3|nil-nil", "a click puts the cursor at that spot", State())
+With("shift", function() L.SearchClick(36) end)
+check(State() == "abcdef|5|3-5", "a Shift-click selects up to it", State())
+L.SetQuery("\195\169!")
+Key("LEFT")
+check(State() == "\195\169!|2|nil-nil", "a letter of more than one byte is one step", State())
+Key("LEFT") Key("DELETE")
+check(State() == "!|0|nil-nil", "and one Delete", State())
+L.SetQuery(string.rep("x", 38))
+Type("abcdef")
+check(#(L.SearchState()) == 40, "the text stops at the search's length", #(L.SearchState()))
+-- text wider than the box slides, so the cursor is always inside it
+local function Box() return sb.text:GetText() end
 L.SetQuery(string.rep("the quick brown fox jumps over ", 4) .. "the lazy dog")
-local drawn = Box()
-check(drawn:sub(1, 2) == ".." and drawn:sub(-8) == "lazy dog" and #drawn * 7 <= LaunchpadMenu.search:GetWidth() - 36,
-    "search text wider than the box shows its end, inside the box", drawn)
+local room = sb:GetWidth() - 36
+check(Box():sub(-8) == "lazy dog" and #Box() * 7 <= room and sb.text:GetWidth() == room,
+    "text wider than the box shows the end, where the cursor is, inside the box", Box())
+Key("HOME")
+check(Box():sub(1, 9) == "the quick" and sb.caret._points[1][4] == 1, "Home slides it back to the start", Box())
 L.SetQuery("fox")
-check(Box() == "fox", "and short text is shown whole")
+check(Box() == "fox", "short text is shown whole")
+-- Right at the end of the text still opens the selected addon's jump list
+L.SetQuery("baz")
+Key("RIGHT")
+check(LaunchpadJumpList:IsShown(), "Right at the end of the text opens the selected addon's jump list")
+Key("LEFT")
+check(not LaunchpadJumpList:IsShown() and State() == "baz|3|nil-nil", "Left closes it, the text untouched", State())
 L.HideMenu()
+
+section("the menu moves and stays where it's put")
+local menu = LaunchpadMenu
+L.ToggleMenu("click")
+menu._scripts.OnDragStart(menu)
+menu:ClearAllPoints()
+menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 300, 900) -- where the drag left it
+menu._scripts.OnDragStop(menu)
+check(db.menuPos and db.menuPos.x == 300 and db.menuPos.y == 900, "dragging the menu saves its place")
+L.HideMenu()
+L.ToggleMenu("click")
+local at = menu._points[1]
+check(at[1] == "TOPLEFT" and at[2] == UIParent and at[4] == 300 and at[5] == 900, "it opens there the next time", at[1])
+L.HideMenu()
+SlashCmdList.LAUNCHPAD("reset")
+L.ToggleMenu("click")
+check(db.menuPos == nil and menu._points[1][1] ~= "TOPLEFT", "/launchpad reset sends it back to its button", menu._points[1][1])
+L.HideMenu()
+
+section("a tile's icon when the client hasn't got the art")
+local GENERAL, LEVEL = "Interface\\Icons\\Achievement_General", "Interface\\Icons\\Achievement_Level_60"
+check(L.FirstIcon(GENERAL, { LEVEL }) == GENERAL, "a client that can't say which icons exist gets the first, as before")
+function GetFileIDFromPath(path) return path == LEVEL and 236000 or nil end
+check(L.FirstIcon(GENERAL, { LEVEL }) == LEVEL, "the first icon the client has is used")
+check(L.FirstIcon(GENERAL) == nil, "none when it has none of them")
+local drawn = {}
+local tex = { SetAtlas = function(_, a) drawn.atlas = a end, SetTexCoord = function() end, SetTexture = function(_, t) drawn.file = t end }
+local micro = { GetNormalTexture = function() return { GetAtlas = function() return "UI-HUD-MicroMenu-Achievements-Up" end } end }
+check(L.ButtonArt(tex, { frame = micro }) and drawn.atlas == "UI-HUD-MicroMenu-Achievements-Up",
+    "then the tile takes the art of the game's own button")
+check(L.ButtonArt(tex, {}) == false, "or Launchpad's icon when there's no button either")
+GetFileIDFromPath = nil
+
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

@@ -6,7 +6,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 
 ## Features
 - **Every minimap icon in one menu:** pinned ones first, then A-Z. A row does what that addon's own minimap button does: left, right and middle click, and its tooltip on hover. Addons that draw their own button (no LibDBIcon) are found too.
-- **Search:** type to find addons, game windows, links, gear sets and talent groups. Results come under a heading per kind, with a count. Up/Down, Tab, Enter and Escape work. Ctrl+A selects the text, Ctrl+Backspace deletes a word.
+- **Search:** type to find addons, game windows, links, gear sets and talent groups. Results come under a heading per kind, with a count. Up/Down, Tab, Enter and Escape work. The box edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word at a time, click to place the cursor.
 - **Hides the other minimap buttons (on by default):** every addon is still in the menu. Keep any button you want on the minimap, or turn hiding off. The addons' own settings aren't changed, so disabling Launchpad brings every button back.
 - **Game windows:** character, reputation, skills, PvP, spellbook, talents, professions, quests, map, friends, guild, groups and the rest as tiles. They click the game's own buttons, so they work out of combat only. Each tile can be turned off.
 - **Gear sets:** click one to put it on. In combat it goes on when the fight ends. New sets, updates and deletes from the settings window.
@@ -24,7 +24,8 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - `/launchpad gear <set>` puts a gear set on. `/launchpad spec [1|2]` switches talents; with no number, to the other group. Both work in macros.
 - `/launchpad buttons` hides or shows the other minimap buttons. `/launchpad minimap` hides or shows Launchpad's own.
 - `/launchpad winkey` opens the menu on the Windows key, if the game sees that key. `/launchpad keytest` names every key you press for 15 seconds so you can check.
-- `/launchpad reset` puts the settings window back. `/launchpad debug` prints what it found.
+- Drag the menu by its footer or an empty part to move it; it opens there from then on.
+- `/launchpad reset` puts the settings window back and sends the menu back to its minimap button. `/launchpad debug` prints what it found.
 
 Settings are account-wide, except which gear set each talent group wears: that's per character.
 
