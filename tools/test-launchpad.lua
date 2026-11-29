@@ -122,7 +122,7 @@ M.state.class, M.state.classFile = "Priest", "PRIEST"
 M.loadAddon(DIR, "Launchpad", {
 	"Libs/LibStub/LibStub.lua", "Libs/CallbackHandler-1.0/CallbackHandler-1.0.lua",
 	"Libs/LibDataBroker-1.1/LibDataBroker-1.1.lua", "Libs/LibDBIcon-1.0/LibDBIcon-1.0.lua",
-	"Libs/LibSummaryPanel-1.0/LibSummaryPanel-1.0.lua", "Launchpad.lua", "Menu.lua",
+	"Libs/LibSummaryPanel-1.0/LibSummaryPanel-1.0.lua", "Launchpad.lua", "Menu.lua", "Setup.lua",
 })
 local L = Launchpad
 local LDB, DBI = LibStub("LibDataBroker-1.1"), LibStub("LibDBIcon-1.0")
@@ -155,6 +155,7 @@ LaunchpadDB, LaunchpadCharDB = nil, nil
 fire("ADDON_LOADED", "Launchpad")
 local db = LaunchpadDB
 local cdb = LaunchpadCharDB
+db.welcomed = true -- the setup window has its own test (tools/test/smoke.lua)
 check(db and db.hideButtons == true and db.winKey == false, "defaults: hide the other buttons, no Windows key")
 check(not DBI:GetMinimapButton("Bazaar"):IsShown(), "a button made before Launchpad loaded is hidden at its ADDON_LOADED")
 check(_G._EBS_AddonVisible[DBI:GetMinimapButton("Bazaar")] == false, "and EllesmereUI Minimap is told it's hidden")
@@ -895,7 +896,7 @@ check(#itCalls == 0 and Slots() == "#Searching...", "asks ItemTree a moment afte
 advance(0.2)
 check(#itCalls == 1 and itCalls[1].text == "linen" and itCalls[1].everything == true,
 	"once, for the whole word, searching everything", #itCalls)
-check(Slots() == "#ITEMTREE  ·  ITEMS, |cffffffffLinen Cloth|r, |cffffffffBolt of Linen Cloth|r, #ITEMTREE  ·  QUESTS, Linen Requests",
+check(Slots() == "#ITEMS, |cffffffffLinen Cloth|r, |cffffffffBolt of Linen Cloth|r, #QUESTS, Linen Requests",
 	"lists ItemTree's results (its '+5 more' row left out), items in their quality colour", Slots())
 check(menu.slots[2].note:GetText() == "Item" and menu.slots[5].note:GetText() == "Quest, Westfall", "under headings of their kind, saying what each is")
 check(itIcons[1] == 2589 and itApplied[1] == "QUEST_AVAILABLE", "with ItemTree's own icons")

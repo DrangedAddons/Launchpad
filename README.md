@@ -6,16 +6,16 @@ Written by Matt. Continued by Dranged from 0.6.0.
 
 ## Features
 - **Every minimap icon in one menu:** pinned ones first, then A-Z. A row does what that addon's own minimap button does: left, right and middle click, and its tooltip on hover. Addons that draw their own button (no LibDBIcon) are found too.
-- **Search:** type to find addons, game windows, links, gear sets and talent groups. Up/Down, Tab, Enter and Escape work. Ctrl+A selects the text, Ctrl+Backspace deletes a word.
+- **Search:** type to find addons, game windows, links, gear sets and talent groups. Results come under a heading per kind, with a count. Up/Down, Tab, Enter and Escape work. Ctrl+A selects the text, Ctrl+Backspace deletes a word.
 - **Hides the other minimap buttons (on by default):** every addon is still in the menu. Keep any button you want on the minimap, or turn hiding off. The addons' own settings aren't changed, so disabling Launchpad brings every button back.
 - **Game windows:** character, reputation, skills, PvP, spellbook, talents, professions, quests, map, friends, guild, groups and the rest as tiles. They click the game's own buttons, so they work out of combat only. Each tile can be turned off.
 - **Gear sets:** click one to put it on. In combat it goes on when the fight ends. New sets, updates and deletes from the settings window.
 - **Talents:** with dual spec learned, click a talent group to switch. A talent group can have a gear set that goes on whenever you switch to it.
 - **Links:** pages inside addons, run through the addon's own slash command. Found by the search, or from the arrow on an addon's row. Add your own in the settings as `Name = /command`.
-- **ItemTree search:** with ItemTree installed, three or more letters also search its items, quests, creatures, vendors and zones. A result opens in ItemTree.
+- **ItemTree search:** with ItemTree installed, three or more letters also search its items, recipes, NPCs, quests, vendors, zones, nodes and sets, each under its own heading. A "+N more" row lists more of that kind. A result opens in ItemTree. Without ItemTree the results say so.
 
 ## Using it
-- Click the minimap button, or bind a key under Options > Keybindings > AddOns > Launchpad. Right-click the button for the settings.
+- Click the minimap button, or press your key. The first run asks for the key in a setup window; `/launchpad key` opens that window again. The binding is also under Options > Keybindings > AddOns > Launchpad. Right-click the minimap button for the settings.
 - `/launchpad` (or `/lpad`) opens the menu. `/launchpad options` opens the settings.
 - `/launchpad <addon>` does that addon's left-click.
 - `/launchpad pin <addon>`, `/launchpad unpin <addon>`, `/launchpad keep <addon>` (keeps or hides its own minimap button).
@@ -25,6 +25,15 @@ Written by Matt. Continued by Dranged from 0.6.0.
 - `/launchpad reset` puts the settings window back. `/launchpad debug` prints what it found.
 
 Settings are account-wide, except which gear set each talent group wears: that's per character.
+
+## Other addons
+Launchpad needs no other addon. It works without any of these and does more with them:
+
+- **ItemTree:** the search finds items, recipes, NPCs, quests, vendors and zones through it.
+- **EllesmereUI:** its Minimap module is told which buttons Launchpad hides, the Spellbook and Talents tiles use its classic windows when those are on, and the menu uses its Expressway font when LibSharedMedia has it.
+- **DrangedHub 0.2.4 or later:** its minimap switches read and change what Launchpad hides.
+- **Satchel:** gets to re-hide its own addons' buttons when Launchpad hands buttons back.
+- **Built-in links** exist for Bazaar, Chronicle, DropTracker, FarmLog, HookAndCook, Whereabouts, Errand, Sweep, Chime, Bloom, LingoMute, Herald, Satchel, FojjiCore, Questie and Nova Instance Tracker. A link only shows while its addon's command exists.
 
 ## For other addons
 ```lua
@@ -42,7 +51,9 @@ Launchpad.KeepButton("MyAddon", true)   -- keep it on the minimap (false: collec
 Launchpad.AddSearchProvider({
     name = "MyAddon", label = "My Addon",
     Ready = function() return true end,
-    Search = function(query) return { { label = "A result", note = "Thing" } } end,
+    -- group: the heading a result goes under. A result with more = "kind" and moreCount is a
+    -- "+N more" row: clicking it calls Search(query, { kind = 20 }) for a longer list.
+    Search = function(query, more) return { { label = "A result", note = "Thing", group = "Things" } } end,
     Open = function(result) end,
     Icon = function(result, texture) end,   -- optional
     Tip = function(result, tooltip) end,    -- optional

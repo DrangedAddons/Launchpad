@@ -38,6 +38,7 @@ local function InFight() return fighting or InCombatLockdown() end
 local windows, tileAreaH = {}, 0 -- the game windows' tiles, and the height they take at the top of the column
 local linksByOwner = {}           -- an addon's minimap name -> its links (its jump list)
 local providerCache = {}          -- other addons' results by search text, while the menu is open
+local providerMore = {}           -- search text -> addon -> kind -> how many more rows were asked for ("+12 more")
 local pendingQuery                -- the text they'll be asked about next
 local PROVIDER_WAIT = 0.15        -- after the last key, as ItemTree's own box waits
 local flyout                      -- the jump list (below the rows)
@@ -148,17 +149,19 @@ local function BuildItems()
 		if #q >= L.SEARCH_MIN and L.ProvidersOn() then
 			local found = providerCache[q]
 			if found then
-				-- a heading per addon, and per kind where it says ("ITEMTREE  ·  QUESTS")
+				-- a heading per kind of result, in the order the addon gave them (ItemTree: items,
+				-- recipes, NPCs, quests...); a result that names no kind goes under its addon's name
 				local byHead, order = {}, {}
 				for _, r in ipairs(found) do
-					local head = (r.provider.label or r.provider.name):upper() .. (r.group and ("  ·  " .. r.group:upper()) or "")
+					local head = (r.group or r.provider.label or r.provider.name):upper()
 					if not byHead[head] then
-						byHead[head] = {}
+						byHead[head] = { rows = {}, more = 0 }
 						order[#order + 1] = head
 					end
-					table.insert(byHead[head], { action = r })
+					table.insert(byHead[head].rows, { action = r })
+					if r.more then byHead[head].more = byHead[head].more + (tonumber(r.moreCount) or 0) end
 				end
-				for _, head in ipairs(order) do groups[#groups + 1] = { head, byHead[head] } end
+				for _, head in ipairs(order) do groups[#groups + 1] = { head, byHead[head].rows, byHead[head].more } end
 			else
 				waiting = true
 				if pendingQuery ~= q then
@@ -167,7 +170,7 @@ local function BuildItems()
 						if pendingQuery ~= q then return end
 						pendingQuery = nil
 						if not (menu and menu:IsShown()) or Query() ~= q then return end
-						providerCache[q] = L.SearchProviders(q)
+						providerCache[q] = L.SearchProviders(q, providerMore[q])
 						L.RefreshMenu()
 					end)
 				end
@@ -176,13 +179,24 @@ local function BuildItems()
 		local headed = #wins + #links + #talents + #gear + (#groups - 5) > 0
 		for _, group in ipairs(groups) do
 			if #group[2] > 0 then
-				if headed then items[#items + 1] = { header = group[1] } end
+				if headed then
+					-- the heading counts its rows: "10", or "10 of 33" when the addon holds more back
+					local more, shown = group[3] or 0, 0
+					for _, it in ipairs(group[2]) do
+						if not (it.action and it.action.more) then shown = shown + 1 end
+					end
+					items[#items + 1] = { header = group[1], result = true,
+						count = more > 0 and (shown .. " of " .. (shown + more)) or tostring(shown) }
+				end
 				for _, it in ipairs(group[2]) do items[#items + 1] = it end
 			end
 		end
 		if #items == 0 then
 			items[1] = { header = waiting and "Searching..." or ("Nothing called \"" .. q .. "\"") }
 		end
+		-- what's missing from the search (ItemTree not installed), said once at the end
+		local hint = #q >= L.SEARCH_MIN and not waiting and L.SearchHint()
+		if hint then items[#items + 1] = { header = hint, hint = true } end
 		return
 	end
 	local byKey = {}
@@ -305,7 +319,12 @@ local function Draw(b, it)
 	b.item = it
 	if it.header then
 		b.head:SetText(it.header)
+		-- a search heading is in the accent colour, with a line above it and its count at the right
+		if it.result then b.head:SetTextColor(AR, AG, AB) else b.head:SetTextColor(C.text3[1], C.text3[2], C.text3[3]) end
 		b.head:Show()
+		b.count:SetText(it.count or "")
+		b.count:SetShown(it.count ~= nil)
+		b.rule:SetShown(it.result and true or false)
 		b.icon:Hide()
 		b.text:Hide()
 		b.note:Hide()
@@ -315,6 +334,8 @@ local function Draw(b, it)
 	else
 		local x = Selectable(it)
 		b.head:Hide()
+		b.count:Hide()
+		b.rule:Hide()
 		SetIcon(b.icon, x)
 		b.icon:Show()
 		b.text:SetText(x.display or x.label)
@@ -431,8 +452,25 @@ local function Move(step)
 	end
 end
 
+-- a "+12 more" row: ask its addon for more of that kind, and stay open on the new rows
+local function ExpandFound(r)
+	local q = Query()
+	local at = selected
+	providerMore[q] = providerMore[q] or {}
+	local more = providerMore[q]
+	more[r.provider.name] = more[r.provider.name] or {}
+	local kinds = more[r.provider.name]
+	kinds[r.more] = (kinds[r.more] or 0) + (tonumber(r.moreStep) or 20)
+	providerCache[q] = L.SearchProviders(q, more)
+	BuildItems()
+	BuildSide()
+	selected = (at and Selectable(items[at])) and at or BestEntry(q)
+	Render()
+end
+
 -- an addon, gear set or talent group (a game window is the secure layer's: RunWindow)
 local function Run(it, mouseButton)
+	if it.action and it.action.kind == "found" and it.action.more then return ExpandFound(it.action) end
 	menu:Hide()
 	if it.entry then L.Launch(it.entry, mouseButton) else L.Activate(it.action, mouseButton) end
 end
@@ -670,6 +708,15 @@ local function Row(parent, withStar)
 	b.head = Text(b, 10, C.text3)
 	b.head:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 12, 5)
 	b.head:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	b.count = Text(b, 10, C.text3)
+	b.count:SetJustifyH("RIGHT")
+	b.count:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 5)
+	b.count:Hide()
+	b.rule = Fill(b, "BORDER", C.line)
+	b.rule:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -3)
+	b.rule:SetPoint("TOPRIGHT", b, "TOPRIGHT", -10, -3)
+	b.rule:SetHeight(1)
+	b.rule:Hide()
 
 	if withStar then
 		-- the star: pinned entries sit at the top of the menu
@@ -1317,7 +1364,7 @@ function L.ShowMenu(how, anchor)
 	if L.slashStale then L.SlashMap(true) end
 	offset, selected, query, swallowChar = 0, nil, "", false
 	-- other addons' results may have changed since the menu was last open
-	providerCache, pendingQuery = {}, nil
+	providerCache, providerMore, pendingQuery = {}, {}, nil
 	fighting = InCombatLockdown() and true or false
 	StopTyping()
 	Place(anchor or L.StartButton())
@@ -1355,6 +1402,9 @@ end
 function L.RefreshMenu()
 	if menu and menu:IsShown() then Refresh() end
 end
+
+-- the menu's drawing helpers, for Launchpad's other windows (Setup.lua)
+L.UI = { Fill = Fill, Border = Border, Text = Text, C = C, accent = { AR, AG, AB } }
 
 -- for tests and /launchpad debug
 function L.MenuItems() return items, sideItems end

@@ -1060,12 +1060,13 @@ function L.ProvidersOn()
 	return false
 end
 
--- every provider's results for a query: { kind = "found", provider, label, display, note, ... }
-function L.SearchProviders(query)
+-- every provider's results for a query: { kind = "found", provider, label, display, note, group, ... }
+-- more: addon name -> kind -> extra rows asked for through its "+N more" rows (a result with more = kind)
+function L.SearchProviders(query, more)
 	local out = {}
 	for _, p in ipairs(providers) do
 		if L.ProviderOn(p) then
-			local ok, list = pcall(p.Search, query)
+			local ok, list = pcall(p.Search, query, more and more[p.name] or nil)
 			if ok and type(list) == "table" then
 				for _, r in ipairs(list) do
 					if type(r) == "table" and type(r.label) == "string" and r.label ~= "" then
@@ -1080,15 +1081,31 @@ function L.SearchProviders(query)
 end
 
 function L.OpenFound(r)
-	if not (r and r.provider) then return false end
+	if not (r and r.provider) or r.more then return false end
 	r.provider.Open(r)
 	return true
 end
 
 -- ItemTree, through its own search and open (ItemTree.UI.Frame: SearchAll, SearchModel, OpenPicked)
 local itRequested = false
-local IT_GROUPS = { item = "Items", creature = "Creatures", quest = "Quests", vendor = "Vendors", zone = "Zones",
+-- its rows say what they are in row.group; items are split further by their class, so recipes get
+-- a heading of their own. The headings come out in IT_ORDER, each in ItemTree's own order (best match first).
+local IT_GROUPS = { item = "Items", creature = "NPCs", quest = "Quests", vendor = "Vendors", zone = "Zones",
 	node = "Nodes", set = "Sets", trainer = "Trainers" }
+local IT_ORDER = { Items = 1, Recipes = 2, NPCs = 3, Quests = 4, Vendors = 5, Zones = 6, Nodes = 7, Sets = 8, Trainers = 9 }
+local IT_SKIP = { hint = true, trainerkind = true }
+local ITEM_CLASS = { [0] = "Consumable", [1] = "Container", [2] = "Weapon", [4] = "Armour", [5] = "Reagent",
+	[6] = "Projectile", [7] = "Trade goods", [9] = "Recipe", [11] = "Quiver", [12] = "Quest item", [13] = "Key",
+	[15] = "Miscellaneous" }
+local RECIPE_CLASS = 9
+
+-- an item's class from ItemTree's quick look at it (Data:ItemGlance: its names table only), or nil
+local function ItemClass(it, id)
+	local data = type(it) == "table" and it.Data
+	if type(data) ~= "table" or type(data.ItemGlance) ~= "function" then return nil end
+	local ok, glance = pcall(data.ItemGlance, data, id)
+	return ok and type(glance) == "table" and tonumber(glance.class) or nil
+end
 local function ItemTreeFrame()
 	local it = rawget(_G, "ItemTree")
 	local ui = type(it) == "table" and it.UI
@@ -1115,29 +1132,43 @@ L.AddSearchProvider({
 		end
 		return true
 	end,
-	Search = function(query)
-		local f = ItemTreeFrame()
-		-- "search everything" whatever ItemTree's own setting says: the menu is asked for anything
-		local rows = f.SearchModel(f.SearchAll(query, nil, true))
+	Search = function(query, more)
+		local f, it = ItemTreeFrame()
+		-- "search everything" whatever ItemTree's own setting says: the menu is asked for anything.
+		-- more: kind -> extra rows, as ItemTree's own "+N more" rows ask for them
+		local rows = f.SearchModel(f.SearchAll(query, nil, true, more))
 		local out = {}
 		for _, row in ipairs(type(rows) == "table" and rows or {}) do
-			if type(row) == "table" and not row.more and not row.fill and row.kind ~= "hint"
-				and (row.key ~= nil or row.id ~= nil) and type(row.name) == "string" and row.name ~= "" then
+			if type(row) ~= "table" or row.fill or row.hint or IT_SKIP[row.group] or row.kind == "hint" then
+				-- a hint or a filler row: nothing to open
+			elseif row.more then
+				-- ItemTree holds rows of this kind back: "+23 more creatures" asks for them
+				if type(row.name) == "string" and row.name ~= "" then
+					out[#out + 1] = { label = row.name, more = row.more, moreCount = tonumber(row.moreCount) or 0,
+						asset = row.asset, group = IT_GROUPS[row.more] or IT_GROUPS[row.group] }
+				end
+			elseif (row.key ~= nil or row.id ~= nil) and type(row.name) == "string" and row.name ~= "" then
 				local display = row.name
 				local q = tonumber(row.quality)
 				local colors = rawget(_G, "ITEM_QUALITY_COLORS")
 				if row.id and q and type(colors) == "table" and colors[q] and colors[q].hex then
 					display = colors[q].hex .. row.name .. "|r"
 				end
-				out[#out + 1] = {
-					label = row.name, display = display, key = row.key, itemId = row.id,
-					note = row.id and "Item" or (type(row.idText) == "string" and row.idText ~= "" and row.idText) or "ItemTree",
-					asset = row.asset, iconFile = row.iconFile,
-					-- under a heading of its kind, in ItemTree's order, as its own list shows them
-					group = IT_GROUPS[row.group] or (row.id and "Items") or nil,
-				}
+				-- under a heading of its kind; what it is exactly, dim at the right
+				local group = IT_GROUPS[row.group] or (row.id and "Items") or nil
+				local note = type(row.idText) == "string" and row.idText ~= "" and row.idText or nil
+				if row.id then
+					local class = ItemClass(it, row.id)
+					if class == RECIPE_CLASS then group = "Recipes" end
+					note = row.questItem and "Quest item" or (class and ITEM_CLASS[class]) or "Item"
+				end
+				out[#out + 1] = { label = row.name, display = display, key = row.key, itemId = row.id,
+					note = note or "ItemTree", asset = row.asset, iconFile = row.iconFile, group = group }
 			end
 		end
+		-- kinds in a fixed order, each keeping ItemTree's order
+		for i, r in ipairs(out) do r.rank = (IT_ORDER[r.group] or 99) * 10000 + i end
+		table.sort(out, function(a, b) return a.rank < b.rank end)
 		return out
 	end,
 	Open = function(r)
@@ -1160,6 +1191,11 @@ L.AddSearchProvider({
 		end
 	end,
 	Tip = function(r, tt)
+		if r.more then
+			tt:AddLine(r.label, 1, 1, 1)
+			tt:AddLine(YELLOW .. "Click|r to list more of them here", 0.8, 0.8, 0.8)
+			return
+		end
 		-- an item: the game's own tooltip (ItemTree's lines on it too)
 		if r.itemId and tt.SetItemByID then
 			tt:SetItemByID(r.itemId)
@@ -1170,6 +1206,21 @@ L.AddSearchProvider({
 		tt:AddLine(YELLOW .. "Click|r to open it in ItemTree", 0.8, 0.8, 0.8)
 	end,
 })
+
+-- ItemTree as the search sees it: "on", "off" (installed, not loaded) or "missing"
+function L.ItemTreeState()
+	if ItemTreeFrame() then return "on" end
+	return AddonInfo("ItemTree") and "off" or "missing"
+end
+
+-- a line for the end of the search results when part of the search is missing, or nil
+function L.SearchHint()
+	if not db or db.providerOff.ItemTree then return nil end
+	local state = L.ItemTreeState()
+	if state == "missing" then return "Install ItemTree to search items, NPCs and quests" end
+	if state == "off" then return "Turn ItemTree on to search items, NPCs and quests" end
+	return nil
+end
 
 -- a plain-call tile's function (out of combat; the tiles hide in combat anyway)
 function L.CallWindow(w)
@@ -1277,8 +1328,9 @@ local function Build()
 	out[#out + 1] = { label = "Hide the other minimap buttons", toggle = db.hideButtons,
 		onToggle = function(v) L.SetHideButtons(v) end,
 		tip = "Every addon is still in the menu. Turn this off to see their own buttons again." }
-	out[#out + 1] = { label = "Key to open it", value = key and (YELLOW .. key .. "|r") or (GREY .. "none yet|r"),
-		tip = "Choose one under Options > Keybindings > AddOns > Launchpad (or Key Bindings > AddOns)" }
+	out[#out + 1] = { label = "Key to open it", value = key and (YELLOW .. key .. "|r") or (GREY .. "none yet: click to pick|r"),
+		onClick = function() L.ShowSetup() end,
+		tip = "Click to pick the key here. It's also under Options > Keybindings > AddOns > Launchpad." }
 	out[#out + 1] = { label = "Open with the Windows key", toggle = db.winKey, onToggle = function(v) L.SetWinKey(v) end,
 		tip = "Only works if the game sees the Windows key, and Windows usually keeps it. Check with /launchpad keytest." }
 
@@ -1343,8 +1395,9 @@ local function Build()
 				tip = p.name == "ItemTree"
 					and "Items, quests, creatures, vendors, zones and more, from ItemTree's own search. A result opens in ItemTree."
 					or ("Results from " .. (p.label or p.name) .. ", opening in it") }
-			if p.name == "ItemTree" and not ItemTreeFrame() then
-				out[#out + 1] = { text = "    ItemTree isn't loaded" }
+			if p.name == "ItemTree" and L.ItemTreeState() ~= "on" then
+				out[#out + 1] = { text = L.ItemTreeState() == "off" and "    ItemTree is installed but switched off."
+					or "    ItemTree isn't installed. With it the search also finds items, recipes, NPCs, quests and zones." }
 			end
 		end
 	end
@@ -1551,6 +1604,8 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		else
 			L.SwitchTalents(groups[group])
 		end
+	elseif cmd == "key" or cmd == "setup" then
+		L.ShowSetup()
 	elseif cmd == "keytest" then
 		L.KeyTest(15)
 	elseif cmd == "winkey" then
@@ -1603,7 +1658,8 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 				L.IsPinned(e) and ", pinned" or ""))
 		end
 	elseif cmd == "help" then
-		Print("/launchpad: open the menu  |  /launchpad options  |  /launchpad pin|unpin <addon>  |  /launchpad keep <addon>")
+		Print("/launchpad: open the menu  |  /launchpad options  |  /launchpad key: pick the key that opens it"
+			.. "  |  /launchpad pin|unpin <addon>  |  /launchpad keep <addon>")
 		print("  /launchpad gear <set>: put a gear set on  |  /launchpad spec [1|2]: switch talents (no number: the other group)"
 			.. "  - both work in macros, /lpad for short")
 		print("  /launchpad buttons: hide or show the other minimap buttons  |  /launchpad minimap: Launchpad's own button"
