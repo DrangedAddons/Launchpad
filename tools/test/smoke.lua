@@ -800,10 +800,36 @@ section("read all: every addon in turn")
 db.windows, CLICKS, PRINTED = {}, {}, {}
 SlashCmdList.LAUNCHPAD("read all")
 check(L.ReadingAll() and printed("reading every addon's options"), "Read all starts and says what it's doing")
+local pOn, pTitle, pDetail, pNote, pPart = L.ScanProgress()
+check(pOn and LaunchpadProgress:IsShown() and pTitle == "Reading every addon's options" and pDetail == "Bazaar" and pNote == "1 of 4, 0 options",
+    "a progress bar comes up, naming the addon being read and how far along it is", tostring(pDetail) .. " / " .. tostring(pNote))
+check(pPart == 0 and LaunchpadProgress.stop:IsShown(), "empty to begin with, with a Stop button")
+local function ReadAllRow()
+    L.panel:Refresh()
+    for _, e in ipairs(L.panel.entries) do
+        if e.label == "Read all options" or e.label == "Stop reading" then return e end
+    end
+end
+check(ReadAllRow().label == "Stop reading" and ReadAllRow().confirm == false and ReadAllRow().value:find("1 of 4"),
+    "the row above the table now stops it, in one click, and says how far along it is", ReadAllRow().value)
+local mostNote, mostPart = "", 0
+local realShow = LaunchpadProgress.note.SetText
+LaunchpadProgress.note.SetText = function(self, text)
+    if text:find("options") then mostNote = text end
+    return realShow(self, text)
+end
 for _ = 1, 40 do
     FlushTimers()
     if not L.ReadingAll() then break end
 end
+check(mostNote == "4 of 4, 2 options", "the bar counts the addons and the options as it goes", mostNote)
+check(select(2, L.ScanProgress()) == "Read all done: 1 addon, 2 options" and not LaunchpadProgress:IsShown() and not L.ScanProgress(),
+    "ends on the total, then goes away", select(2, L.ScanProgress()))
+check(ReadAllRow().label == "Read all options" and ReadAllRow().confirm == true and ReadAllRow().value == "2 options listed",
+    "and the row is back to starting it, showing what's listed", ReadAllRow().value)
+local headed
+for i, e in ipairs(L.panel.entries) do if e.header == "Your addons" then headed = L.panel.entries[i + 1] end end
+check(headed and headed.label == "Read all options", "the row sits right under the Your addons heading")
 check(not L.ReadingAll() and printed("Read all done: 1 addon read, 2 options listed"), "it goes through every addon and sums up",
     PRINTED[#PRINTED])
 check(db.windows["dbi:DBM"] and #db.windows["dbi:DBM"].t == 2 and not dbmWin:IsShown(), "DBM's window was opened, read and closed again")
@@ -832,5 +858,29 @@ PRINTED = {}
 L.ReadAll()
 check(not L.ReadingAll() and printed("has to wait until you're out of combat"), "and it won't start in combat")
 COMBAT = false
+
+section("read all never stalls")
+-- a frame the game forbids addons to touch: any call on it throws
+local forbidden = NewObj("Frame", "ForbiddenThing", UIParent)
+forbidden.IsForbidden = function() return true end
+forbidden.IsShown = function() error("attempted to access a forbidden object") end
+-- a frame that's simply broken
+local broken = NewObj("Frame", "BrokenThing", UIParent)
+broken.IsShown = function() error("broken") end
+-- and an addon whose button throws
+DBI:Register("Angry", LDB:NewDataObject("Angry", { type = "launcher", icon = "Interface\\Icons\\INV_Misc_Bomb_01", label = "Angry",
+    OnClick = function() error("its button is broken") end }), { hide = false })
+db.windows, PRINTED, L.scanError = {}, {}, nil
+L.ReadAll()
+for _ = 1, 40 do
+    FlushTimers()
+    if not L.ReadingAll() then break end
+end
+check(not L.ReadingAll() and printed("Read all done: 1 addon read, 3 options listed"), "frames that throw and a button that throws don't stop the pass",
+    PRINTED[#PRINTED])
+check(db.windows["dbi:DBM"] ~= nil and tostring(L.scanError):find("Angry's button"), "DBM was still read, and the trouble is remembered",
+    tostring(L.scanError))
+forbidden._shown, broken._shown = false, false
+forbidden.IsShown, broken.IsShown = nil, nil
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

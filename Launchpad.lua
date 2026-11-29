@@ -1508,8 +1508,24 @@ local function Build()
 			onClick = function() L.RemoveCustomLink(l.label) end, tip = "Click twice to remove this link" }
 	end
 
-	out[#out + 1] = { header = "Your minimap icons" }
-	out[#out + 1] = { text = "Click a cell: Menu pins it, Minimap keeps its button, Options reads its options." }
+	out[#out + 1] = { header = "Your addons", value = #entries .. (#entries == 1 and " addon" or " addons") }
+	-- read every addon's options, from the top of the table down: starts on a second click, stops on one
+	local readingAll = L.ReadingAll and L.ReadingAll() or false
+	local known = 0
+	for _, e in ipairs(entries) do
+		local state, n = "none", 0
+		if L.OptionsState then state, n = L.OptionsState(e) end
+		if state == "current" or state == "old" then known = known + n end
+	end
+	local doing = readingAll and select(4, L.ScanProgress()) or nil
+	out[#out + 1] = { label = readingAll and "Stop reading" or "Read all options",
+		value = readingAll and (ACCENT .. (doing ~= "" and doing or "reading...") .. "|r")
+			or (known > 0 and (known .. " options listed") or (GREY .. "none read yet|r")),
+		confirm = not readingAll, onClick = function() L.ReadAll() end,
+		tip = "Reads every addon's options for the search, from the top of this table down: each addon opens for a"
+			.. " moment and closes again, and a bar at the top of the screen shows how far along it is."
+			.. "\nClick twice to start. While it runs, one click stops it." }
+	out[#out + 1] = { text = "Click a cell: pin it, keep its button, or read its options." }
 	out[#out + 1] = { grid = grid, heading = true }
 	for i, e in ipairs(entries) do
 		local own
@@ -1574,9 +1590,6 @@ local function SetupUI()
 		icon = L.ICON, pos = function() return db.panelPos end, build = Build,
 		buttons = {
 			{ text = "Open menu", width = 90, onClick = function() L.ShowMenu("click") end, tip = "The start menu" },
-			{ text = "Read all options", width = 120, confirm = true, onClick = function() L.ReadAll() end,
-				tip = "Reads every addon's options for the search, one after another: each addon opens for a moment and"
-					.. " closes again. Click twice to start. Click again while it runs to stop it." },
 		},
 	})
 	L.minimap = LSP:NewMinimapButton(ADDON_NAME, {
@@ -1790,6 +1803,7 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 			local game, pages, text, ace, scan = L.SettingsCounts()
 			print("  settings search: game " .. game .. ", addon pages " .. pages .. ", text read off pages " .. text
 				.. ", Ace3 options " .. ace .. ", read from addon windows " .. tostring(scan))
+			if L.scanError then print("  last trouble reading an addon: " .. tostring(L.scanError)) end
 			for _, r in ipairs(L.Scanners and L.Scanners() or {}) do
 				local state, n, v = L.ScanState(r.addon)
 				print("  scan " .. r.addon .. ": " .. state .. ", " .. n .. " options" .. (v and (", read from version " .. v) or ""))

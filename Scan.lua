@@ -40,8 +40,125 @@ local ENTER_WAIT, PAGE_WAIT, OPEN_WAIT, OPEN_TRIES = 0.05, 0.12, 0.1, 50
 local TIP_LENGTH = 140 -- of a tooltip, kept for the search
 
 local scanners, order = {}, {}
-local running   -- the scan in progress
+local running   -- a recipe's scan in progress
+local watching  -- an addon's window being read: { e = entry, frames =, out =, seen =, started =, auto = { done = fn } }
+local all       -- Read all in progress: { list = entries, i = n, read = n, labels = n, none = { names } }
 local queue = {} -- addons waiting their turn
+
+-- ---------------------------------------------------------------------------
+-- The progress bar: a small strip near the top of the screen while a scan or
+-- Read all runs, above the windows being opened. It says which addon (and for
+-- a recipe's scan, which page) is being read, how far along it is and how many
+-- options have been found, with a Stop button.
+-- ---------------------------------------------------------------------------
+local PROGRESS_W, PROGRESS_BAR = 400, 400 - 24 - 62
+local progress = { on = false, title = "", detail = "", note = "", fraction = 0, token = 0 }
+
+local function ProgressFrame()
+	if progress.frame then return progress.frame end
+	local UI = L.UI
+	local Fill, Border, Text, C = UI.Fill, UI.Border, UI.Text, UI.C
+	local AR, AG, AB = UI.accent[1], UI.accent[2], UI.accent[3]
+	local f = CreateFrame("Frame", "LaunchpadProgress", UIParent)
+	f:SetFrameStrata("FULLSCREEN_DIALOG")
+	f:SetSize(PROGRESS_W, 68)
+	f:SetPoint("TOP", UIParent, "TOP", 0, -140)
+	f:SetClampedToScreen(true)
+	f:EnableMouse(true)
+	Fill(f, "BACKGROUND", C.bg):SetAllPoints()
+	Border(f, C.edge)
+	f.title = Text(f, 13, C.text)
+	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+	f.title:SetWidth(PROGRESS_W - 24 - 130)
+	f.note = Text(f, 11, C.text2)
+	f.note:SetJustifyH("RIGHT")
+	f.note:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -11)
+	f.note:SetWidth(126)
+	f.detail = Text(f, 11, C.text2)
+	f.detail:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -29)
+	f.detail:SetWidth(PROGRESS_BAR)
+	f.track = Fill(f, "ARTWORK", C.line)
+	f.track:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 12)
+	f.track:SetSize(PROGRESS_BAR, 6)
+	f.fill = f:CreateTexture(nil, "OVERLAY")
+	f.fill:SetColorTexture(AR, AG, AB, 1)
+	f.fill:SetPoint("LEFT", f.track, "LEFT", 0, 0)
+	f.fill:SetHeight(6)
+	local stop = CreateFrame("Button", nil, f)
+	stop:SetSize(50, 22)
+	stop:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 8)
+	Fill(stop, "BACKGROUND", C.hover):SetAllPoints()
+	Border(stop, C.line)
+	stop.text = Text(stop, 12, C.text)
+	stop.text:SetPoint("CENTER")
+	stop.text:SetText("Stop")
+	stop:SetScript("OnEnter", function(self) self.text:SetTextColor(AR, AG, AB) end)
+	stop:SetScript("OnLeave", function(self) self.text:SetTextColor(C.text[1], C.text[2], C.text[3]) end)
+	stop:SetScript("OnClick", function() L.StopReading() end)
+	f.stop = stop
+	f:Hide()
+	progress.frame = f
+	return f
+end
+
+local function ShowProgress(title, detail, note, fraction)
+	local f = ProgressFrame()
+	progress.on, progress.title, progress.detail, progress.note = true, title, detail or "", note or ""
+	progress.fraction = math.max(0, math.min(1, tonumber(fraction) or 0))
+	progress.token = progress.token + 1
+	f.title:SetText(progress.title)
+	f.detail:SetText(progress.detail)
+	f.note:SetText(progress.note)
+	f.fill:SetWidth(math.max(1, PROGRESS_BAR * progress.fraction))
+	f.stop:Show()
+	f:Show()
+end
+
+-- the last word, left up for a few seconds
+local function EndProgress(text)
+	local f = ProgressFrame()
+	progress.on, progress.title, progress.detail, progress.note, progress.fraction = false, text, "", "", 1
+	progress.token = progress.token + 1
+	local token = progress.token
+	f.title:SetText(text)
+	f.detail:SetText("")
+	f.note:SetText("")
+	f.fill:SetWidth(PROGRESS_BAR)
+	f.stop:Hide()
+	f:Show()
+	C_Timer.After(5, function()
+		if progress.token == token then f:Hide() end
+	end)
+end
+
+-- where a recipe's scan has got to: 0 to 1, and the page it's on
+local function ScanPart(run)
+	local sections = run.sections and #run.sections or 0
+	if sections == 0 or not run.si or run.si < 1 then return 0, "opening its window" end
+	local pages = run.list and #run.list or 0
+	local sec, page = run.sections[run.si], run.list and run.list[run.pi]
+	local part = ((run.si - 1) + (pages > 0 and math.min(run.pi or 0, pages) / pages or 0)) / sections
+	return math.min(1, part), tostring(sec and sec.title or "") .. (page and (" > " .. tostring(page.title or page.name)) or "")
+end
+
+local function UpdateProgress()
+	if all then
+		local e = all.list[all.i]
+		local part, where = 0, nil
+		if running then part, where = ScanPart(running) elseif watching then part = 0.5 end
+		local found = all.labels + (running and running.count or 0) + (watching and #watching.out or 0)
+		ShowProgress("Reading every addon's options", (e and e.label or "") .. (where and (": " .. where) or ""),
+			all.i .. " of " .. #all.list .. ", " .. found .. " options", ((all.i - 1) + part) / math.max(1, #all.list))
+	elseif running then
+		local part, where = ScanPart(running)
+		ShowProgress("Reading " .. (running.r.label or running.r.addon) .. "'s options", where, running.count .. " options", part)
+	end
+end
+
+-- whether the bar is up, and what it says (for tests and /launchpad debug)
+function L.ScanProgress()
+	return progress.on, progress.title, progress.detail, progress.note, progress.fraction
+end
 
 function L.AddScanner(r)
 	if type(r) ~= "table" or type(r.addon) ~= "string" then return end
@@ -125,6 +242,11 @@ Finish = function(run, done, why)
 		Print("stopped reading " .. name .. "'s options: " .. tostring(why) .. ". What was listed before is kept; /launchpad scan tries again.")
 	end
 	L.Changed()
+	if all then
+		UpdateProgress()
+	else
+		EndProgress(done and (run.count .. " of " .. name .. "'s options read") or ("Stopped reading " .. name .. "'s options"))
+	end
 	-- the next addon waiting, if any
 	local nextAddon = table.remove(queue, 1)
 	if nextAddon then C_Timer.After(0.5, function() L.RunScan(nextAddon) end) end
@@ -133,6 +255,7 @@ end
 NextPage = function(run)
 	if Stopped(run) then return end
 	run.pi = run.pi + 1
+	UpdateProgress()
 	local sec, page = run.sections[run.si], run.list[run.pi]
 	if not page then return NextSection(run) end
 	local ok, went = pcall(run.r.Select, sec, page)
@@ -166,6 +289,8 @@ NextSection = function(run)
 	run.si = run.si + 1
 	local sec = run.sections[run.si]
 	if not sec then return Finish(run, true) end
+	run.list, run.pi = nil, 0
+	UpdateProgress()
 	local ok, went = pcall(run.r.Enter, sec)
 	Later(run, ENTER_WAIT, function()
 		if Stopped(run) then return end
@@ -218,6 +343,7 @@ function L.RunScan(addon)
 	L.HideMenu()
 	local run = { r = r, pages = {}, count = 0 }
 	running = run
+	UpdateProgress()
 	Print("reading " .. name .. "'s options. Its window opens and steps through its pages for a few seconds: leave it until it closes.")
 	if r.Begin then pcall(r.Begin) end
 	TryOpen(run, 1)
@@ -333,18 +459,27 @@ end
 -- ---------------------------------------------------------------------------
 local WATCH_TICK, WATCH_LIMIT = 0.5, 180 -- seconds between reads, and the longest a window is watched
 local AUTO_TICKS = 2                     -- reads of a window before Read all closes it
+local STUCK_AFTER = 10                   -- seconds before Read all gives up on one addon
 local WINDOW_TEXTS, WINDOW_OBJECTS = 600, 12000
 local MIN_W, MIN_H = 200, 120            -- smaller than this is a menu or a tooltip, not a window
 -- frames that appear for other reasons, by the start of their name
 local NOT_WINDOWS = { "Launchpad", "LibDBIcon10_", "GameTooltip", "DropDownList", "StaticPopup", "LibSummaryPanel" }
-local watching -- { e = entry, frames = {...}, out = {...}, seen = {...}, started = time, auto = { done = fn } }
-local all      -- Read all in progress: { list = entries, i = n, read = n, labels = n, none = { names } }
+
+-- A frame the game forbids addons to touch throws on any call, and so can a broken one:
+-- every look at a frame Launchpad didn't make is guarded, one frame at a time.
+local function IsUp(f)
+	local ok, shown = pcall(function()
+		if type(f) ~= "table" or (f.IsForbidden and f:IsForbidden()) then return false end
+		return f.IsShown and f:IsShown()
+	end)
+	return ok and shown and true or false
+end
 
 local function ShownFrames()
 	local set = {}
 	local ok, children = pcall(function() return { UIParent:GetChildren() } end)
 	for _, f in ipairs(ok and children or {}) do
-		if type(f) == "table" and f.IsShown and f:IsShown() then set[f] = true end
+		if IsUp(f) then set[f] = true end
 	end
 	return set
 end
@@ -353,17 +488,19 @@ end
 local function NewWindows(before)
 	local list, settings = {}, false
 	for f in pairs(ShownFrames()) do
-		if not before[f] and not (f.IsForbidden and f:IsForbidden()) then
-			local name = f.GetName and f:GetName()
-			local skip = false
-			if type(name) == "string" then
-				if name == "SettingsPanel" then settings, skip = true, true end
-				for _, prefix in ipairs(NOT_WINDOWS) do
-					if name:sub(1, #prefix) == prefix then skip = true end
+		if not before[f] then
+			pcall(function()
+				local name = f.GetName and f:GetName()
+				local skip = false
+				if type(name) == "string" then
+					if name == "SettingsPanel" then settings, skip = true, true end
+					for _, prefix in ipairs(NOT_WINDOWS) do
+						if name:sub(1, #prefix) == prefix then skip = true end
+					end
 				end
-			end
-			local w, h = tonumber(f.GetWidth and f:GetWidth()) or 0, tonumber(f.GetHeight and f:GetHeight()) or 0
-			if not skip and w >= MIN_W and h >= MIN_H then list[#list + 1] = f end
+				local w, h = tonumber(f.GetWidth and f:GetWidth()) or 0, tonumber(f.GetHeight and f:GetHeight()) or 0
+				if not skip and w >= MIN_W and h >= MIN_H then list[#list + 1] = f end
+			end)
 		end
 	end
 	return list, settings
@@ -379,9 +516,14 @@ end
 
 local function AnyShown(frames)
 	for _, f in ipairs(frames) do
-		if f.IsShown and f:IsShown() then return true end
+		if IsUp(f) then return true end
 	end
 	return false
+end
+
+-- something went wrong reading an addon: remembered for /launchpad debug, never fatal
+local function Trouble(what, err)
+	L.scanError = tostring(what) .. ": " .. tostring(err)
 end
 
 -- what was read from an addon's window: "none", "old" or "current", and how many labels
@@ -441,17 +583,31 @@ local function WatchTick(w)
 	if w.auto and w.ticks >= AUTO_TICKS then
 		-- read: close what was opened and move on
 		for _, f in ipairs(w.frames) do
-			if f.IsShown and f:IsShown() then pcall(f.Hide, f) end
+			if IsUp(f) then pcall(f.Hide, f) end
 		end
 		return L.StopWatch()
 	end
 	if GetTime() - w.started > WATCH_LIMIT then return L.StopWatch("time's up") end
-	-- the settings window shows the count: redraw it only when the count has moved
+	-- the settings window and the bar show the count: redraw only when it has moved
 	if w.drawn ~= #w.out then
 		w.drawn = #w.out
+		UpdateProgress()
 		L.Changed()
 	end
-	C_Timer.After(WATCH_TICK, function() WatchTick(w) end)
+	C_Timer.After(WATCH_TICK, function() L.WatchStep(w) end)
+end
+
+-- one read of the window being watched; an error ends that addon's read, not everything
+function L.WatchStep(w)
+	local ok, err = pcall(WatchTick, w)
+	if not ok and watching == w then
+		Trouble(w.e.label, err)
+		pcall(L.StopWatch, "something went wrong")
+		if watching == w then
+			watching = nil
+			if w.auto and w.auto.done then w.auto.done(nil, "error") end
+		end
+	end
 end
 
 -- open the addon (as its minimap button would) and read the window that appears.
@@ -471,17 +627,23 @@ function L.RunWatch(e, auto)
 	local function Attempt(n)
 		local before = ShownFrames()
 		local settingsWasUp = before[rawget(_G, "SettingsPanel") or false] == true
-		L.Launch(e, "LeftButton")
+		-- the addon's own click: if it throws, that's the addon's, and there's no window to read
+		local okLaunch, errLaunch = pcall(L.Launch, e, "LeftButton")
+		if not okLaunch then Trouble(e.label .. "'s button", errLaunch) end
 		C_Timer.After(0.4, function()
 			if watching or running then return end
-			local frames, settings = NewWindows(before)
+			local okLook, frames, settings = pcall(NewWindows, before)
+			if not okLook then
+				Trouble(e.label, frames)
+				frames, settings = {}, false
+			end
 			if #frames > 0 then
 				watching = { e = e, frames = frames, out = {}, seen = {}, started = GetTime(), auto = auto }
 				if not auto then
 					Print("reading " .. e.label .. "'s window. Click through its tabs and pages, then close it:"
 						.. " Launchpad notes what's on each.")
 				end
-				WatchTick(watching)
+				L.WatchStep(watching)
 			elseif settings then
 				-- its page in the game's Settings window is read by itself
 				if auto then
@@ -567,22 +729,56 @@ local function FinishAll(why)
 			.. ": options under Options > AddOns are read by themselves."
 	end
 	Print(msg)
+	EndProgress((why and "Read all stopped: " or "Read all done: ") .. a.read .. " addon" .. (a.read == 1 and "" or "s")
+		.. ", " .. a.labels .. " options")
 	L.Changed()
 end
 
+-- one addon of Read all. A step that throws, or an addon that hasn't finished in ten seconds,
+-- is passed over: the pass always reaches the end.
+local OneOfAll
 NextOfAll = function()
 	local a = all
 	if not a then return end
+	local ok, err = pcall(OneOfAll, a)
+	if not ok and all == a then
+		local e = a.list[a.i]
+		Trouble(e and e.label or "Read all", err)
+		if e then a.none[#a.none + 1] = e.label end
+		if watching then watching = nil end
+		C_Timer.After(0.3, NextOfAll)
+	end
+end
+
+OneOfAll = function(a)
 	if InCombatLockdown() then return FinishAll("a fight started") end
 	a.i = a.i + 1
 	local e = a.list[a.i]
 	if not e then return FinishAll() end
+	UpdateProgress()
+	local at, began = a.i, GetTime()
+	C_Timer.After(STUCK_AFTER, function()
+		if all == a and a.i == at and not running and GetTime() - began >= STUCK_AFTER then
+			Trouble(e.label, "took too long")
+			if watching then
+				watching.auto = nil
+				for _, f in ipairs(watching.frames) do
+					if IsUp(f) then pcall(f.Hide, f) end
+				end
+				pcall(L.StopWatch)
+				watching = nil
+			end
+			a.none[#a.none + 1] = e.label
+			NextOfAll()
+		end
+	end)
 	local function count(n)
 		if n and n > 0 then
 			a.read, a.labels = a.read + 1, a.labels + n
 		else
 			a.none[#a.none + 1] = e.label
 		end
+		UpdateProgress()
 	end
 	local r = RecipeFor(e)
 	if r then
@@ -607,6 +803,13 @@ NextOfAll = function()
 		C_Timer.After(0.3, NextOfAll)
 	end })
 	if not started then FinishAll("couldn't open " .. e.label) end
+end
+
+-- the progress bar's Stop button: whatever is being read
+function L.StopReading()
+	if all then return L.ReadAll() end
+	if running then return Finish(running, false, "you stopped it") end
+	if watching then return L.StopWatch() end
 end
 
 -- the Read all button: start, or stop when it's running

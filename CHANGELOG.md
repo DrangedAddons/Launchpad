@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1
+- **A progress bar while options are read.** Read all and a single addon's scan now show a strip near the top of the screen, above the windows being opened: which addon is being read (and for EllesmereUI, which page), how many are done out of how many, the options found so far, a bar filling up, and a Stop button. It stays up a few seconds at the end with the total.
+- **Fixed: Read all (and an addon's Options cell) could do nothing at all.** Looking for the window an addon opened meant asking every frame on screen whether it was shown, and a frame the game forbids addons to touch throws when asked. That stopped the pass on its first step, silently, and left it thinking it was still running. Every look at a frame is now guarded, a step that fails is passed over, and an addon that hasn't finished in ten seconds is skipped, so Read all always reaches the end. `/launchpad debug` shows the last thing that went wrong.
+- Read all goes down the settings table from the top, in the order shown.
+- **Read all options is a row above the addon table now**, not a button at the bottom of the window. It shows how many options are listed, reads "Stop reading" with the count while it runs, and one click stops it. Starting still takes two.
+- The table's section is called "Your addons": it does more than minimap buttons now. Its help line is shorter, so it no longer runs off the edge.
+
 ## 0.14.0
 - **Read all options.** A button at the bottom of Launchpad's settings (and `/launchpad read all`) goes through every addon in the menu: it opens the addon, reads its window for a moment, closes it and moves on, then says how many addons and options it read. Click it again while it runs to stop. It won't start in combat and stops if a fight starts.
   - An addon with a recipe (EllesmereUI) gets its full scan, unless its listing is already up to date.
