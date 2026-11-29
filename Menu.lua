@@ -314,6 +314,24 @@ local function SetIcon(tex, e)
 	end
 end
 
+-- The dim note at a row's right edge must never crowd the name out or run off the row. The name
+-- gets the room it needs; the note gets what's left, or 40% of the row if that's more, and is cut
+-- short with dots beyond that. (Its tooltip has both in full.)
+local NOTE_FIXED = 12 + 20 + 9 + 6 + 26 -- the icon and the gaps around name and note
+local function Natural(fs)
+	local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()
+	return tonumber(w) or tonumber(fs:GetStringWidth()) or 0
+end
+
+local function FitNote(b)
+	local rowW = tonumber(b:GetWidth()) or 0
+	if rowW <= 0 then rowW = W - 9 end
+	local room = math.max(rowW - NOTE_FIXED, 20)
+	local nameW = math.min(Natural(b.text), room)
+	local noteW = math.min(Natural(b.note), math.max(room - nameW, math.floor(room * 0.4)))
+	b.note:SetWidth(math.max(noteW, 1))
+end
+
 -- one row, left or right column: a heading, an addon, a gear set / talent group, or a game window
 local function Draw(b, it)
 	b.item = it
@@ -340,8 +358,10 @@ local function Draw(b, it)
 		b.icon:Show()
 		b.text:SetText(x.display or x.label)
 		b.text:Show()
-		b.note:SetText(it.action and x.note or "")
-		b.note:SetShown(it.action ~= nil and x.note ~= nil)
+		local noted = it.action ~= nil and x.note ~= nil and x.note ~= ""
+		b.note:SetText(noted and x.note or "")
+		b.note:SetShown(noted)
+		if noted then FitNote(b) end
 		b.check:SetShown(it.action ~= nil and x.active == true)
 		if b.star then
 			if it.entry then

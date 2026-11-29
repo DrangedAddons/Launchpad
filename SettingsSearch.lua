@@ -264,6 +264,22 @@ local function ListenToEllesmere()
 	end
 end
 
+-- where an entry lives, to read: "Unit Frames > Main Frames > Portrait"
+-- (its own ctx field is a run of lower-case search words, not a path)
+local function TitleCase(s)
+	return (tostring(s):lower():gsub("(%a)([%w']*)", function(a, rest) return a:upper() .. rest end))
+end
+
+local function EllesmerePath(eui, entry)
+	local title = Call(eui, "GetModuleTitle", entry.module)
+	if type(title) ~= "string" or title == "" then title = tostring(entry.module or ""):gsub("^EllesmereUI", "") end
+	local parts = {}
+	for _, part in ipairs({ title, entry.page, entry.section and TitleCase(entry.section) }) do
+		if type(part) == "string" and part ~= "" then parts[#parts + 1] = Plain(part) end
+	end
+	return table.concat(parts, " > ")
+end
+
 local function OpenEllesmere(entry)
 	local eui = Ellesmere()
 	if not eui then return end
@@ -350,8 +366,8 @@ local function Search(query, more)
 	for _, e in ipairs(index) do take(e, e.label, e.hay, e.group, e.note, e.tip, e.open, e.icon) end
 	local eui = Ellesmere()
 	for _, e in ipairs(euiEntries) do
-		local where = type(e.ctx) == "string" and Plain(e.ctx) or Lower(e.page, e.section)
-		take(nil, e.labelLoc or e.label, Lower(e.label, e.labelLoc, e.tooltip, where), EUI, where, e.tooltip,
+		local where = EllesmerePath(eui, e)
+		take(nil, e.labelLoc or e.label, Lower(e.label, e.labelLoc, e.tooltip, e.ctx, where), EUI, where, e.tooltip,
 			function() OpenEllesmere(e) end)
 	end
 	table.sort(found, function(a, b) return a.key < b.key end)
@@ -380,7 +396,7 @@ local function Search(query, more)
 	-- EllesmereUI's own search knows pages Launchpad hasn't seen built yet
 	if eui and type(eui.Show) == "function" then
 		if not shown[EUI] then order[#order + 1] = EUI end
-		out[#out + 1] = { label = "Search EllesmereUI for \"" .. Plain(query) .. "\"", note = "its own search", group = EUI,
+		out[#out + 1] = { label = "Search EllesmereUI for \"" .. Plain(query) .. "\"", group = EUI,
 			icon = GEAR, last = true, handOff = true, open = function() SearchInEllesmere(Plain(query)) end }
 	end
 	-- headings in their order (game, EllesmereUI, each addon, addon pages), each one's rows as

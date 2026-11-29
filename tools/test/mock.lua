@@ -168,6 +168,7 @@ function M.GetText(o) return o._text end
 function M.GetStringWidth(o) return #(tostring(o._text or "")) * 7 end
 function M.GetStringHeight() return 12 end
 function M.GetTextWidth(o) return #(tostring(o._text or "")) * 7 end
+function M.GetUnboundedStringWidth(o) return #(tostring(o._text or "")) * 7 end -- Launchpad
 function M.SetScale(o, s) assert(type(s) == "number" and s > 0, "bad scale"); o._scale = s end
 function M.GetScale(o) return o._scale end
 function M.GetEffectiveScale(o) return o._scale end

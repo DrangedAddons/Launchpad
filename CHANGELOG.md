@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+- **Fixed: a long note ran off the row.** The dim text at the right of a search result (where it lives) had no limit, so a long one covered the icon and the name and ran out of the menu. The name now gets the room it needs and the note is cut short with dots; hover the row for both in full.
+- **EllesmereUI results say where they are.** They showed EllesmereUI's internal search words. They now read like "Unit Frames > Main Frames > Portrait".
+
 ## 0.8.0
 - **Search finds settings.** Type a word such as "swing" and the results list the options that mention it, from the game and from your addons, each under its own heading: Game settings, EllesmereUI settings, a heading per addon, and Addon settings pages. A click opens that page. Nothing is listed by hand: whatever you install is read from the same three places.
   - **The game's Settings window:** every page, and every setting on a page the game lays out, found by its name, its description and the game's own search words. A click opens the page scrolled to that setting. An addon page the addon draws itself is found by its name only.

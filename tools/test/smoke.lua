@@ -362,9 +362,11 @@ local euiNav, euiShown, euiBoxText
 EllesmereUI = {
     _RegisterSearchEntry = function(label, labelLoc, tooltip, module, page, section)
         if not label or label == "" then return end
+        -- ctx as EllesmereUI makes it: a run of lower-case search words, not something to show
         return { label = label, tooltip = tooltip, module = module, page = page, section = section,
-            ctx = "Resource Bars > " .. page .. (section and (" > " .. section) or "") }
+            ctx = "resource bars swing timer layout row height bars weapon main hand off hand ranged" }
     end,
+    GetModuleTitle = function(_, module) return module == "EllesmereUIResourceBars" and "Resource Bars" or nil end,
     NavigateToElementSettings = function(_, module, page, section, _, glow)
         euiNav = module .. "/" .. page .. "/" .. tostring(section) .. "/" .. tostring(glow)
     end,
@@ -372,7 +374,7 @@ EllesmereUI = {
     _sidebarSearchBox = { SetText = function(_, t) euiBoxText = t end },
 }
 Search("swing")
-check(Results():find("#ELLESMEREUI SETTINGS %[1%], Search EllesmereUI for \"swing\" %(its own search%)"),
+check(Results():find("#ELLESMEREUI SETTINGS %[1%], Search EllesmereUI for \"swing\", #ATTUNE"),
     "with EllesmereUI loaded there's a row that hands the text to its own search", Results())
 Pick("Search EllesmereUI for \"swing\"")
 FlushTimers()
@@ -383,8 +385,18 @@ EllesmereUI._RegisterSearchEntry("Row Height", nil, nil, "EllesmereUIResourceBar
 EllesmereUI._RegisterSearchEntry("", nil, nil, "EllesmereUIResourceBars", "Swing Timer", "LAYOUT")
 Search("swing")
 check(Results():find("#GAME SETTINGS %[1%], Enable Swing Timer %(Combat > Advanced%), #ELLESMEREUI SETTINGS %[3%], "
-    .. "Enable Swing Timer %(Resource Bars > Swing Timer > LAYOUT%), Row Height %(Resource Bars > Swing Timer > LAYOUT%), Search EllesmereUI"),
-    "options EllesmereUI has built are listed, right after the game's", Results())
+    .. "Enable Swing Timer %(Resource Bars > Swing Timer > Layout%), Row Height %(Resource Bars > Swing Timer > Layout%), Search EllesmereUI"),
+    "options EllesmereUI has built are listed, right after the game's, with the page they're on", Results())
+-- a long note never crowds the name out of the row or runs past it
+check(LaunchpadMenu.slots[1]:GetWidth() > 200, "(the mock knows how wide a row is)", LaunchpadMenu.slots[1]:GetWidth())
+for _, s in ipairs(LaunchpadMenu.slots) do
+    if s:IsShown() and s.note:IsShown() then
+        local room = s:GetWidth() - 73
+        local name = math.min(#s.text:GetText() * 7, room)
+        check(s.note:GetWidth() <= math.max(room - name, room * 0.4) + 0.5 and s.note:GetWidth() <= room,
+            "the note beside " .. s.text:GetText() .. " leaves the name its room", s.note:GetWidth() .. " of " .. room)
+    end
+end
 local euiRow
 for _, s in ipairs(LaunchpadMenu.slots) do
     if s:IsShown() and s.text:IsShown() and s.text:GetText() == "Enable Swing Timer" and s.note:GetText():find("Resource Bars") then euiRow = s end
