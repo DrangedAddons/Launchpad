@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.2
+- **Fixed: a right-click opened a search result.** Any mouse button used to open a row, so a right-click, or Shift with a right-click, opened the result. Only a left click opens one now: search results, links, jump-list links, gear sets, talents and addons Launchpad lists itself. An addon listed by its own minimap button still gets its right and middle clicks, since its row does what that button does.
+
 ## 0.16.1
 - **Enter has one meaning.** Ctrl+Enter no longer opens the selected result: in the search box Enter commits the search, with or without a key held, and once a chat box is open Enter is the chat's. A result opens with a click.
 

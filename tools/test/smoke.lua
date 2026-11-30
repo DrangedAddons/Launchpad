@@ -1036,4 +1036,34 @@ KeyDown("RIGHT")
 LaunchpadJumpList.rows[1]._scripts.OnClick(LaunchpadJumpList.rows[1], "LeftButton")
 check(#bazaarCalls == callsBefore + 1 and not LaunchpadMenu:IsShown(), "a click on a jump-list link runs it")
 
+section("only a left click opens a result")
+Search("linen")
+opened, CHAT_LINKS, CHAT_OPENED = nil, {}, nil
+local linenRow = Slot("|cffffffffLinen Cloth|r")
+linenRow._scripts.OnClick(linenRow, "RightButton")
+check(opened == nil and LaunchpadMenu:IsShown(), "a right-click on a result opens nothing", tostring(opened))
+MODS.shift = true
+linenRow._scripts.OnClick(linenRow, "RightButton")
+MODS.shift = false
+check(opened == nil and #CHAT_LINKS == 0 and LaunchpadMenu:IsShown(), "nor does Shift with a right-click, and it links nothing")
+linenRow._scripts.OnClick(linenRow, "MiddleButton")
+check(opened == nil, "nor a middle click")
+linenRow._scripts.OnClick(linenRow, "LeftButton")
+check(opened == "item:2589" and not LaunchpadMenu:IsShown(), "a left click opens it")
+-- an addon's own minimap button keeps its other clicks
+CLICKS = {}
+L.ToggleMenu("click")
+local bazRow2 = Slot("Bazaar")
+bazRow2._scripts.OnClick(bazRow2, "RightButton")
+check(CLICKS[#CLICKS] == "Bazaar:RightButton", "a right-click on an addon's row is still its minimap button's right-click", tostring(CLICKS[#CLICKS]))
+-- a jump-list link
+L.ToggleMenu("click")
+L.StartTyping()
+L.SetQuery("baz")
+LaunchpadMenu._scripts.OnKeyDown(LaunchpadMenu, "RIGHT")
+local before2 = #bazaarCalls
+LaunchpadJumpList.rows[1]._scripts.OnClick(LaunchpadJumpList.rows[1], "RightButton")
+check(#bazaarCalls == before2 and LaunchpadMenu:IsShown(), "a right-click on a jump-list link runs nothing")
+L.HideMenu()
+
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

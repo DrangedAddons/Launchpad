@@ -1052,6 +1052,12 @@ local function Row(parent, withStar)
 	b:SetScript("OnClick", function(self, mouseButton)
 		-- a shift-click links a result that has a link (an item, a quest): the menu stays open
 		if mouseButton == "LeftButton" and IsShiftKeyDown() and LinkItem(self.item) then return end
+		-- Only a left click opens a row. The one exception is an addon listed by its own minimap
+		-- button: its row does what that button does, and the button has its own right and
+		-- middle clicks.
+		local e = self.item and self.item.entry
+		local ownButton = e and (e.kind == "ldb" or e.kind == "frame")
+		if mouseButton ~= "LeftButton" and not ownButton then return end
 		-- a game window's row is covered by a secure button that takes its clicks
 		if Selectable(self.item) and not self.item.window then Run(self.item, mouseButton) end
 	end)
@@ -1100,7 +1106,9 @@ local function JumpRow(i)
 		if link then L.ShowActionTip(link, self, BesideMenu(self)) end
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	r:SetScript("OnClick", function() RunJump(i) end)
+	r:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "LeftButton" then RunJump(i) end
+	end)
 	flyout.rows[i] = r
 	return r
 end
