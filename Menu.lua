@@ -209,7 +209,7 @@ local function BuildItems()
 		items[#items + 1] = { header = "PINNED" }
 		for _, e in ipairs(pins) do items[#items + 1] = { entry = e, pinned = true } end
 	end
-	items[#items + 1] = { header = #all > 0 and "ALL ADDONS" or "No minimap icons found" }
+	items[#items + 1] = { header = #all > 0 and "ALL ADDONS" or "No addons found" }
 	for _, e in ipairs(all) do items[#items + 1] = { entry = e } end
 end
 
@@ -303,6 +303,11 @@ local function SetIcon(tex, e)
 			tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 		end
 		if obj.iconR then tex:SetVertexColor(obj.iconR, obj.iconG or 1, obj.iconB or 1) end
+	elseif e.kind == "addon" then
+		-- an addon with no minimap icon: the icon its .toc names
+		local icon = e.icon or L.ICON
+		tex:SetTexture(icon)
+		if IsIconArt(icon) then tex:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
 	elseif e.kind == "frame" then
 		local r = e.iconRegion
 		if r and r:GetTexture() then

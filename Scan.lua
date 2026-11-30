@@ -780,6 +780,8 @@ OneOfAll = function(a)
 		end
 		UpdateProgress()
 	end
+	-- an addon listed by its page under Options > AddOns: the search reads that page by itself
+	if e.page then return C_Timer.After(0, NextOfAll) end
 	local r = RecipeFor(e)
 	if r then
 		local state, n = L.ScanState(r.addon)
@@ -799,7 +801,8 @@ OneOfAll = function(a)
 	local started = L.RunWatch(e, { done = function(n, why)
 		if all ~= a then return end
 		if why == "a fight started" then return FinishAll(why) end
-		count(n)
+		-- one that opened the game's Settings has its page read there: not a miss
+		if why ~= "settings" then count(n) end
 		C_Timer.After(0.3, NextOfAll)
 	end })
 	if not started then FinishAll("couldn't open " .. e.label) end

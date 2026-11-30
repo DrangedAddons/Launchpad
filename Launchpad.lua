@@ -158,7 +158,155 @@ local function HandMadeIcon(f)
 end
 
 -- ---------------------------------------------------------------------------
--- The entries: { key, name, label, notes, kind = "ldb" | "frame", obj, button, iconRegion }
+-- Addons with no minimap icon. Every loaded addon belongs in the menu, so one
+-- that has no minimap button gets an entry of Launchpad's making, with the
+-- addon's own icon. It opens the first of these the addon has:
+--   its page under Options > AddOns (a category named after the addon)
+--   its Ace3 options window (an options table registered under its name)
+--   its slash command (/name, or the command its SLASH_ key names after it)
+-- An addon with none of those has nothing to open, and isn't listed: libraries,
+-- data packs and the like. Nor is an addon that's a part of one already in the
+-- menu (EllesmereUI's modules, DBM's, an addon's _Data or _Options folder):
+-- its name starts with the other's.
+-- Names are compared with colour codes, spaces and punctuation taken out.
+-- The list is worked out again after an addon loads; /launchpad debug shows
+-- which loaded addons were left out.
+-- ---------------------------------------------------------------------------
+local function Norm(s)
+	return (Plain(s or ""):lower():gsub("[^%w]", ""))
+end
+
+local function Ask(obj, method, ...)
+	local fn = type(obj) == "table" and obj[method]
+	if type(fn) ~= "function" then return nil end
+	local ok, a = pcall(fn, obj, ...)
+	if ok then return a end
+	return nil
+end
+
+-- name -> the id of its page under Options > AddOns
+local function AddonPages()
+	local pages = {}
+	local panel, settings = rawget(_G, "SettingsPanel"), rawget(_G, "Settings")
+	if type(panel) ~= "table" then return pages end
+	local list = Ask(panel, "GetAllCategories")
+	if type(list) ~= "table" then list = Ask(Ask(panel, "GetCategoryList"), "GetAllCategories") end
+	local addOns = type(settings) == "table" and type(settings.CategorySet) == "table" and settings.CategorySet.AddOns or nil
+	for _, cat in ipairs(type(list) == "table" and list or {}) do
+		local name, id, set = Ask(cat, "GetName"), Ask(cat, "GetID"), Ask(cat, "GetCategorySet")
+		if type(name) == "string" and id ~= nil and (addOns == nil or set == nil or set == addOns) then pages[Norm(name)] = id end
+	end
+	return pages
+end
+
+-- name -> the Ace3 options table registered under it
+local function AceApps()
+	local apps = {}
+	local reg = LibStub and LibStub("AceConfigRegistry-3.0", true)
+	if type(reg) == "table" and type(reg.IterateOptionsTables) == "function" then
+		pcall(function()
+			for app in reg:IterateOptionsTables() do
+				if type(app) == "string" then apps[Norm(app)] = app end
+			end
+		end)
+	end
+	return apps
+end
+
+-- the addon's own slash command: /name first, then one whose key is its name, then one whose key starts with it
+local function CommandFor(a, b)
+	local best, bestScore
+	for cmd, key in pairs(L.SlashMap()) do
+		local k, c = Norm((tostring(key):gsub("^ACECONSOLE_", ""))), Norm(cmd)
+		local score = ((c == a or c == b) and 1) or ((k == a or k == b) and 2) or ((#a >= 4 and k:sub(1, #a) == a) and 3) or nil
+		if score and (not best or score < bestScore or (score == bestScore and (#cmd < #best or (#cmd == #best and cmd < best)))) then
+			best, bestScore = cmd, score
+		end
+	end
+	return best
+end
+
+local IsLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+local extras, extrasFor -- the entries made, and how many minimap icons there were when they were
+L.leftOut = {}          -- loaded addons with nothing to open (for /launchpad debug)
+
+local function OpenPage(id)
+	if InCombatLockdown and InCombatLockdown() then
+		Print("the game's settings open out of combat")
+		return
+	end
+	local settings = rawget(_G, "Settings")
+	if type(settings) == "table" and type(settings.OpenToCategory) == "function" then pcall(settings.OpenToCategory, id) end
+end
+
+-- base: the entries that have a minimap icon
+local function AddonEntries(base)
+	if extras and not L.extraStale and extrasFor == #base then return extras end
+	extras, extrasFor, L.extraStale, L.leftOut = {}, #base, nil, {}
+	if not db or not IsLoaded then return extras end
+	-- names already in the menu; an addon whose name starts with one is a part of it
+	local have = {}
+	for _, e in ipairs(base) do
+		have[#have + 1] = Norm(e.name)
+		have[#have + 1] = Norm(e.label)
+	end
+	local function Have(n)
+		if n == "" then return false end
+		for _, h in ipairs(have) do
+			if #h >= 3 and (h == n or n:sub(1, #h) == h or (#n >= 3 and h:sub(1, #n) == n)) then return true end
+		end
+		return false
+	end
+	local pages, apps = AddonPages(), AceApps()
+	-- commands an addon has added since the last look
+	if L.slashStale then L.SlashMap(true) end
+	local loaded = {}
+	for i = 1, (API.num and API.num() or 0) do
+		local folder, title = API.info(i)
+		if type(folder) == "string" and folder ~= ADDON_NAME then
+			local ok, on = pcall(IsLoaded, folder)
+			if ok and on then loaded[#loaded + 1] = { folder = folder, n = Norm(folder), t = Norm(title) } end
+		end
+	end
+	-- shortest names first, so an addon comes before its parts
+	table.sort(loaded, function(x, y)
+		if #x.n ~= #y.n then return #x.n < #y.n end
+		return x.n < y.n
+	end)
+	for _, a in ipairs(loaded) do
+		if not Have(a.n) and not Have(a.t) then
+			local page = pages[a.n] or (a.t ~= "" and pages[a.t]) or nil
+			local app = not page and (apps[a.n] or (a.t ~= "" and apps[a.t])) or nil
+			local cmd = not page and not app and CommandFor(a.n, a.t) or nil
+			if page or app or cmd then
+				local label, info = Label(a.folder)
+				local icon = API.meta and API.meta(a.folder, "IconTexture") or nil
+				local open
+				if page then
+					open = function() OpenPage(page) end
+				elseif app then
+					open = function()
+						local dialog = LibStub and LibStub("AceConfigDialog-3.0", true)
+						if dialog then pcall(dialog.Open, dialog, app) end
+					end
+				else
+					open = function() L.RunLink({ command = cmd }) end
+				end
+				extras[#extras + 1] = { key = "addon:" .. a.folder, name = a.folder, label = label, notes = info and info.notes,
+					kind = "addon", icon = icon, open = open, page = page and true or nil,
+					opens = page and "its page under Options > AddOns" or app and "its options window" or cmd }
+				have[#have + 1] = a.n
+			else
+				L.leftOut[#L.leftOut + 1] = a.folder
+			end
+		end
+	end
+	return extras
+end
+
+-- ---------------------------------------------------------------------------
+-- The entries: { key, name, label, notes, kind = "ldb" | "frame" | "addon", obj, button, iconRegion }
+-- ("addon": one with no minimap icon; it has icon and open instead of a button)
 -- ---------------------------------------------------------------------------
 function L.Entries()
 	local list, taken = {}, {}
@@ -186,6 +334,8 @@ function L.Entries()
 				kind = "frame", button = f, iconRegion = HandMadeIcon(f) }
 		end
 	end
+	-- every other loaded addon that has something to open
+	for _, e in ipairs(AddonEntries(list)) do list[#list + 1] = e end
 	table.sort(list, function(a, b)
 		local x, y = a.label:lower(), b.label:lower()
 		if x ~= y then return x < y end
@@ -217,6 +367,11 @@ end
 function L.Launch(e, mouseButton)
 	mouseButton = mouseButton or "LeftButton"
 	if not e then return false end
+	if e.kind == "addon" then
+		-- no minimap button of its own: Launchpad opens its settings
+		e.open()
+		return true
+	end
 	if e.kind == "ldb" then
 		if e.obj and e.obj.OnClick then
 			e.obj.OnClick(L.StartButton() or UIParent, mouseButton)
@@ -249,6 +404,15 @@ function L.ShowTip(e, owner, point, rel, x)
 			obj.OnEnter(owner)
 			return "enter"
 		end
+	elseif e.kind == "addon" then
+		tt:SetOwner(owner, "ANCHOR_NONE")
+		tt:ClearAllPoints()
+		tt:SetPoint(point, owner, rel, x, 0)
+		tt:AddLine(e.label, 1, 1, 1)
+		if e.notes and e.notes ~= "" then tt:AddLine(e.notes, 0.8, 0.8, 0.8, true) end
+		tt:AddLine(YELLOW .. "Click|r opens " .. tostring(e.opens), 0.8, 0.8, 0.8)
+		tt:Show()
+		return "tip"
 	else
 		-- a hand-made button's own OnEnter, its tooltip moved beside the menu; its OnLeave runs on leaving
 		-- even when the game wouldn't show a tooltip for the hidden button (then ours is shown instead)
@@ -421,6 +585,7 @@ if DBI and DBI.RegisterCallback then
 	DBI.RegisterCallback(L, "LibDBIcon_IconCreated", function(_, button, name)
 		if name == ADDON_NAME or not db then return end
 		if db.hideButtons and not db.keep["dbi:" .. name] then HideButton(button, "dbi:" .. name) end
+		L.extraStale = true
 		if L.RefreshMenu then L.RefreshMenu() end
 	end)
 end
@@ -1348,6 +1513,8 @@ local function IconText(e)
 	local tex, crop
 	if e.kind == "ldb" then
 		tex = e.obj.icon
+	elseif e.kind == "addon" then
+		tex = e.icon or L.ICON
 	elseif e.iconRegion then
 		tex = e.iconRegion:GetTexture()
 	end
@@ -1529,7 +1696,10 @@ local function Build()
 	out[#out + 1] = { grid = grid, heading = true }
 	for i, e in ipairs(entries) do
 		local own
-		if not db.hideButtons then
+		if not e.button then
+			-- no minimap button of its own: Launchpad made its entry
+			own = GREY .. "none|r"
+		elseif not db.hideButtons then
 			own = GREY .. "shown|r"
 		elseif db.keep[e.key] then
 			own = ACCENT .. "kept|r"
@@ -1540,7 +1710,10 @@ local function Build()
 		local state, n = "none", 0
 		if L.OptionsState then state, n = L.OptionsState(e) end
 		local read
-		if state == "reading" then
+		if e.page and state == "none" then
+			-- its page under Options > AddOns is read by the search without being asked
+			read = GREY .. "auto|r"
+		elseif state == "reading" then
 			read = ACCENT .. "reading" .. (n > 0 and (" " .. n) or "") .. "|r"
 		elseif state == "current" then
 			read = n .. " listed"
@@ -1561,13 +1734,14 @@ local function Build()
 					if right then L.ForgetOptions(e) else L.ReadOptions(e) end
 				elseif col == 2 or (right and col ~= 3) then
 					L.SetPinned(e, not L.IsPinned(e))
-				else
+				elseif e.button then
 					L.SetKeep(e, not db.keep[e.key])
 				end
 			end,
 			tip = e.label .. (e.notes and e.notes ~= "" and ("\n" .. e.notes) or "")
 				.. "\n\nMenu: pin it to the top of the menu (right-click anywhere does too)"
-				.. "\nMinimap: keep its own minimap button, or hide it"
+				.. (e.button and "\nMinimap: keep its own minimap button, or hide it"
+					or ("\nIt has no minimap button: a click in the menu opens " .. tostring(e.opens)))
 				.. "\nOptions: open it and read its options, so the search can list them. Click through its tabs,"
 				.. " then close it. Right-click to forget them.",
 		}
@@ -1625,7 +1799,10 @@ ev:SetScript("OnEvent", function(_, event, arg)
 		return
 	end
 	-- an addon that has just loaded may have added slash commands (links run them)
-	if event == "ADDON_LOADED" or event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then L.slashStale = true end
+	if event == "ADDON_LOADED" or event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+		L.slashStale = true
+		L.extraStale = true -- and may be an addon with no minimap icon, or bring a settings page
+	end
 	if event == "ADDON_LOADED" and arg == ADDON_NAME then
 		LaunchpadDB = LaunchpadDB or {}
 		db = LaunchpadDB
@@ -1804,6 +1981,9 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 			print("  settings search: game " .. game .. ", addon pages " .. pages .. ", text read off pages " .. text
 				.. ", Ace3 options " .. ace .. ", read from addon windows " .. tostring(scan))
 			if L.scanError then print("  last trouble reading an addon: " .. tostring(L.scanError)) end
+		if #L.leftOut > 0 then
+			print("  loaded addons with nothing to open (not listed): " .. table.concat(L.leftOut, ", "))
+		end
 			for _, r in ipairs(L.Scanners and L.Scanners() or {}) do
 				local state, n, v = L.ScanState(r.addon)
 				print("  scan " .. r.addon .. ": " .. state .. ", " .. n .. " options" .. (v and (", read from version " .. v) or ""))
@@ -1811,7 +1991,8 @@ SlashCmdList["LAUNCHPAD"] = function(msg)
 		end
 		for _, e in ipairs(L.Entries()) do
 			local f = e.button
-			print(string.format("  %s  [%s %s]  button %s%s%s", e.label, e.kind, e.kind == "ldb" and e.name or f:GetName(),
+			print(string.format("  %s  [%s %s]  button %s%s%s", e.label, e.kind,
+				(e.kind == "frame" and f and f:GetName()) or e.name .. (e.kind == "addon" and (", opens " .. tostring(e.opens)) or ""),
 				f and (f:IsShown() and "shown" or "hidden") or "none", hidden[f or 0] and ", hidden by Launchpad" or "",
 				L.IsPinned(e) and ", pinned" or ""))
 		end

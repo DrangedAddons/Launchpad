@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+- **Every loaded addon is in the menu now, minimap icon or not.** Launchpad used to find addons only by their minimap button, so one without a button (SKTools, EscortReady, VendorPoint) was missing. Such an addon now gets an entry of Launchpad's making, with the addon's own icon, in the menu, the search and the "Your addons" table. A click opens the first of these it has: its page under Options > AddOns, its Ace3 options window, or its slash command.
+  - Not listed: an addon with none of those (libraries, data packs), and an addon that's a part of one already listed (EllesmereUI's and DBM's modules, an addon's data or options folder). `/launchpad debug` names the loaded addons left out.
+  - In the table their Minimap cell says "none". Their Options cell says "auto" where the addon opens a page under Options > AddOns, since the search reads that page by itself, and Read all passes over them.
+  - They can be pinned like any other, and an addon that later gains a minimap button is listed by that instead.
+
 ## 0.14.1
 - **A progress bar while options are read.** Read all and a single addon's scan now show a strip near the top of the screen, above the windows being opened: which addon is being read (and for EllesmereUI, which page), how many are done out of how many, the options found so far, a bar filling up, and a Stop button. It stays up a few seconds at the end with the total.
 - **Fixed: Read all (and an addon's Options cell) could do nothing at all.** Looking for the window an addon opened meant asking every frame on screen whether it was shown, and a frame the game forbids addons to touch throws when asked. That stopped the pass on its first step, silently, and left it thinking it was still running. Every look at a frame is now guarded, a step that fails is passed over, and an addon that hasn't finished in ten seconds is skipped, so Read all always reaches the end. `/launchpad debug` shows the last thing that went wrong.

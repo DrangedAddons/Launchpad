@@ -883,4 +883,76 @@ check(db.windows["dbi:DBM"] ~= nil and tostring(L.scanError):find("Angry's butto
 forbidden._shown, broken._shown = false, false
 forbidden.IsShown, broken.IsShown = nil, nil
 
+section("addons with no minimap icon")
+local function Made()
+    local t = {}
+    for _, e in ipairs(L.Entries()) do if e.kind == "addon" then t[#t + 1] = e.label end end
+    return table.concat(t, ", ")
+end
+check(Made() == "", "an addon with nothing to open isn't listed", Made())
+-- SKTools has a page under Options > AddOns, PlainCmd a slash command, AceThing an Ace3 options table;
+-- Unloaded has a page too but isn't loaded
+local skPage = Category(60, "|cff00E5EESKTools|r", 2)
+local offPage = Category(61, "Unloaded", 2)
+rawset(SettingsPanel, "GetAllCategories", function() return { combat, skPage, offPage } end)
+SLASH_PLAINCMD1 = "/plaincmd"
+local plainRuns = 0
+SlashCmdList.PLAINCMD = function() plainRuns = plainRuns + 1 end
+LIBS["AceConfigRegistry-3.0"].IterateOptionsTables = function() return pairs({ AceThing = true }) end
+FireEvent("ADDON_LOADED", "SKTools")
+check(Made() == "Ace Thing, PlainCmd, SKTools", "every loaded addon with something to open is listed, by its title", Made())
+check(table.concat(L.leftOut, ", ") == "NothingHere", "a part of a listed addon is left out quietly; one with nothing to open is noted",
+    table.concat(L.leftOut, ", "))
+local sk, plainE, aceE = L.Find("sktools"), L.Find("plaincmd"), L.Find("ace thing")
+check(sk and sk.key == "addon:SKTools" and sk.notes == "Raid helpers", "it carries the addon's notes")
+openedTo, aceOpened = nil, nil
+L.Launch(sk)
+check(openedTo == "60:nil", "one with a page under Options > AddOns opens that page", openedTo)
+L.Launch(plainE)
+check(plainRuns == 1, "one with only a slash command runs it")
+L.Launch(aceE)
+check(aceOpened == "AceThing", "one with an Ace3 options table opens its window", aceOpened)
+COMBAT = true
+openedTo, PRINTED = nil, {}
+L.Launch(sk)
+check(openedTo == nil and printed("settings open out of combat"), "in combat the settings page waits")
+COMBAT = false
+Search("sktools")
+check(Results():find("#ADDONS %[1%], SKTools"), "it's in the menu and the search", Results())
+local skRow = Slot("SKTools")
+skRow._scripts.OnEnter(skRow)
+skRow._scripts.OnLeave(skRow)
+skRow._scripts.OnClick(skRow, "LeftButton")
+check(openedTo == "60:nil" and not LaunchpadMenu:IsShown(), "and a click on its row opens it", openedTo)
+L.SetPinned(sk, true)
+check(L.IsPinned(sk), "it can be pinned")
+L.SetPinned(sk, false)
+L.panel:Toggle()
+local skTable
+for _, e in ipairs(L.panel.entries) do if e.cells and e.cells[1]:find("SKTools", 1, true) then skTable = e end end
+check(skTable and skTable.cells[3]:find("none") and skTable.cells[4]:find("auto") and skTable.cells[1]:find("^|T"),
+    "the table shows its icon, no minimap button, and that its page is read by itself", skTable and skTable.cells[4])
+local colWas = L.ClickedColumn
+L.ClickedColumn = function() return 3 end
+skTable.onClick(skTable, L.panel, "LeftButton")
+check(db.keep["addon:SKTools"] == nil, "there's no minimap button to keep")
+L.ClickedColumn = colWas
+L.panel:Hide()
+PRINTED = {}
+L.ReadAll()
+for _ = 1, 40 do
+    FlushTimers()
+    if not L.ReadingAll() then break end
+end
+check(not printed("SKTools") and openedTo == "60:nil", "Read all passes over an addon whose page is read by itself", PRINTED[#PRINTED])
+-- an addon that gains a minimap button is listed by that instead
+Launcher("SKTools")
+local count, kind = 0, nil
+for _, e in ipairs(L.Entries()) do if e.name == "SKTools" then count, kind = count + 1, e.kind end end
+check(count == 1 and kind == "ldb", "once it has a minimap button it's listed by that, once", tostring(count) .. " " .. tostring(kind))
+PRINTED = {}
+SlashCmdList.LAUNCHPAD("debug")
+check(printed("loaded addons with nothing to open %(not listed%): NothingHere") and printed("PlainCmd  %[addon PlainCmd, opens /plaincmd%]"),
+    "debug names what was left out and what each made entry opens")
+
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

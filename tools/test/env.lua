@@ -60,6 +60,13 @@ ADDONS = {
     { "Bazaar", "Bazaar", "Auction house analysis", true },
     { "Launchpad", "Launchpad", "A start menu", true },
     { "Questie", "|cFF00FF00Questie|r", "Quest helper", true },
+    -- addons with no minimap icon (smoke.lua gives some of them something to open)
+    { "SKTools", "|cff00E5EESKTools|r", "Raid helpers", true },
+    { "SKTools_Data", "SKTools Data", "", true },
+    { "PlainCmd", "PlainCmd", "", true },
+    { "AceThing", "Ace Thing", "", true },
+    { "NothingHere", "Nothing Here", "", true },
+    { "Unloaded", "Unloaded", "", false },
 }
 local function Find(x)
     if type(x) == "number" then return ADDONS[x] end

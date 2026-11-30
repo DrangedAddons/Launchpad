@@ -5,7 +5,7 @@ A World of Warcraft addon for WoW Forever. It's a start menu for your addons: on
 Written by Matt. Continued by Dranged from 0.6.0.
 
 ## Features
-- **Every minimap icon in one menu:** pinned ones first, then A-Z. A row does what that addon's own minimap button does: left, right and middle click, and its tooltip on hover. Addons that draw their own button (no LibDBIcon) are found too.
+- **Every addon in one menu:** pinned ones first, then A-Z. An addon with no minimap button is listed too, and a click opens its settings page, its Ace3 options or its slash command. A row does what that addon's own minimap button does: left, right and middle click, and its tooltip on hover. Addons that draw their own button (no LibDBIcon) are found too.
 - **Search:** type to find addons, game windows, links, gear sets and talent groups. Results come under a heading per kind, with a count. Up/Down, Tab, Enter and Escape work. The box edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word at a time, click to place the cursor.
 - **Hides the other minimap buttons (on by default):** every addon is still in the menu. Keep any button you want on the minimap, or turn hiding off. The addons' own settings aren't changed, so disabling Launchpad brings every button back.
 - **Game windows:** character, reputation, skills, PvP, spellbook, talents, professions, quests, map, friends, guild, groups and the rest as tiles. They click the game's own buttons, so they work out of combat only. Each tile can be turned off.
