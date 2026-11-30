@@ -12,7 +12,13 @@ SlashCmdList.BAZAAR = function(msg) bazaarCalls[#bazaarCalls + 1] = msg end
 
 -- an account that linked a gear set to the Secondary talents before links were per character
 -- the game's one door for shift-clicked links, and the split-stack box
-ChatFrameUtil = { InsertLink = function() return false end }
+-- chat: CHAT_ACTIVE says a chat box is open, CHAT_TAKES that something took the link
+CHAT_ACTIVE, CHAT_TAKES, CHAT_LINKS, CHAT_OPENED = nil, false, {}, nil
+ChatFrameUtil = {
+    InsertLink = function(link) CHAT_LINKS[#CHAT_LINKS + 1] = link; return CHAT_TAKES end,
+    OpenChat = function(text) CHAT_OPENED = text end,
+    GetActiveWindow = function() return CHAT_ACTIVE end,
+}
 StackSplitFrame = NewObj("Frame", "StackSplitFrame", UIParent)
 StackSplitFrame._shown = false
 
@@ -954,5 +960,81 @@ PRINTED = {}
 SlashCmdList.LAUNCHPAD("debug")
 check(printed("loaded addons with nothing to open %(not listed%): NothingHere") and printed("PlainCmd  %[addon PlainCmd, opens /plaincmd%]"),
     "debug names what was left out and what each made entry opens")
+
+section("Enter commits the search; results open by click; shift-click links")
+local function KeyDown(k) LaunchpadMenu._scripts.OnKeyDown(LaunchpadMenu, k) end
+-- the game's quality colours, which ItemTree's rows are drawn in
+ITEM_QUALITY_COLORS = { [1] = { hex = "|cffffffff" }, [2] = { hex = "|cff1eff00" } }
+opened = nil
+L.HideMenu()
+L.ToggleMenu("click")
+L.StartTyping()
+L.SetQuery("linen")
+check(Results() == "#Searching...", "(ItemTree hasn't been asked yet)", Results())
+KeyDown("ENTER")
+check(LaunchpadMenu:IsShown() and not L.Typing() and opened == nil, "Enter opens nothing: the menu stays and the keyboard is given back")
+check(Results():find("#ITEMS %[3 of 8%], Linen Cloth") and select(1, L.SearchState()) == "linen",
+    "the search is committed: its text stays and what was still being looked up is there at once", Results())
+L.StartTyping()
+MODS.ctrl = true
+KeyDown("ENTER")
+MODS.ctrl = false
+check(opened == "item:2589" and not LaunchpadMenu:IsShown(), "Ctrl+Enter opens the selected result", tostring(opened))
+-- shift-click a result: it goes where the game sends links, and the menu stays
+Search("linen")
+local function ShiftClick(label)
+    local s = Slot(label)
+    MODS.shift = true
+    s._scripts.OnClick(s, "LeftButton")
+    MODS.shift = false
+end
+opened, CHAT_LINKS, CHAT_OPENED, CHAT_TAKES = nil, {}, nil, true
+ShiftClick("|cffffffffLinen Cloth|r")
+check(CHAT_LINKS[1] == "|cffffffff|Hitem:2589::::::::::::::::::|h[Linen Cloth]|h|r", "a shift-click sends the item's link through the game's own link function",
+    tostring(CHAT_LINKS[1]))
+check(CHAT_OPENED == nil and opened == nil and LaunchpadMenu:IsShown() and select(1, L.SearchState()) == "linen",
+    "what took it (chat, the auction house...) keeps it: nothing opens, the menu stays, the search is untouched")
+CHAT_TAKES, CHAT_LINKS = false, {}
+ShiftClick("|cffffffffLinen Cloth|r")
+check(CHAT_OPENED == CHAT_LINKS[1] and CHAT_OPENED ~= nil, "with nothing to take it, chat opens with the link in it", tostring(CHAT_OPENED))
+function GetQuestLink(id) return id == 9 and "|cffffff00|Hquest:9:10|h[Linen Requests]|h|r" or nil end
+CHAT_LINKS = {}
+ShiftClick("Linen Requests")
+check(CHAT_LINKS[1] == "|cffffff00|Hquest:9:10|h[Linen Requests]|h|r", "a quest goes as its link where the game has one", tostring(CHAT_LINKS[1]))
+CHAT_LINKS = {}
+ShiftClick("Linen Thief")
+check(CHAT_LINKS[1] == "Linen Thief", "anything else goes as its name", tostring(CHAT_LINKS[1]))
+GetQuestLink = nil
+-- a plain click still opens
+local plainRow = Slot("|cffffffffLinen Cloth|r")
+plainRow._scripts.OnClick(plainRow, "LeftButton")
+check(opened == "item:2589" and not LaunchpadMenu:IsShown(), "a plain click opens the result")
+-- the menu and an open chat box
+Search("linen")
+CHAT_ACTIVE = {}
+FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+check(LaunchpadMenu:IsShown(), "with a chat box open, a click outside the menu doesn't close it")
+CHAT_ACTIVE = nil
+L.StartTyping()
+function GetCurrentKeyBoardFocus() return {} end
+LaunchpadMenu.search._scripts.OnUpdate(LaunchpadMenu.search, 0.1)
+check(not L.Typing(), "when a chat box takes the keyboard the search lets go of it")
+GetCurrentKeyBoardFocus = nil
+FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+check(not LaunchpadMenu:IsShown(), "with chat closed again a click outside closes the menu")
+-- the jump list follows the same rule
+L.ToggleMenu("click")
+L.StartTyping()
+L.SetQuery("baz")
+KeyDown("RIGHT")
+local callsBefore = #bazaarCalls
+KeyDown("ENTER")
+check(#bazaarCalls == callsBefore and LaunchpadMenu:IsShown(), "Enter in a jump list opens nothing either")
+L.StartTyping()
+KeyDown("RIGHT")
+MODS.ctrl = true
+KeyDown("ENTER")
+MODS.ctrl = false
+check(#bazaarCalls == callsBefore + 1 and not LaunchpadMenu:IsShown(), "Ctrl+Enter there runs the picked link")
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))

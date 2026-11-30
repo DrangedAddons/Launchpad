@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+- **Enter no longer opens a result.** Enter in the search box now commits the search: the text and its results stay, anything still being looked up is looked up at once, and the keyboard goes back to the game. So the next Enter opens chat, as it always does, with the menu still open. A result opens with a click, or Ctrl+Enter for the selected one.
+- **Shift-click a result to link it.** An item goes as a real item link and a quest as a quest link where the game has one; anything else as its name. The link goes where the game would send any shift-clicked link: the open chat box, the auction house search, a macro, a profession search. If nothing takes it, chat opens with the link in it. The menu stays open, so several can be linked in a row.
+- **The menu stays open while you chat.** With a chat box open, a click outside the menu (into the chat box, say) no longer closes it, and the search gives up the keyboard as soon as a chat box or any other text box takes it. Escape closes chat first, then the menu.
+- For other addons: a search provider can give a `Link(result)` function returning what a shift-click should send.
+
 ## 0.15.0
 - **Every loaded addon is in the menu now, minimap icon or not.** Launchpad used to find addons only by their minimap button, so one without a button (SKTools, EscortReady, VendorPoint) was missing. Such an addon now gets an entry of Launchpad's making, with the addon's own icon, in the menu, the search and the "Your addons" table. A click opens the first of these it has: its page under Options > AddOns, its Ace3 options window, or its slash command.
   - Not listed: an addon with none of those (libraries, data packs), and an addon that's a part of one already listed (EllesmereUI's and DBM's modules, an addon's data or options folder). `/launchpad debug` names the loaded addons left out.

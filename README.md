@@ -6,7 +6,7 @@ Written by Matt. Continued by Dranged from 0.6.0.
 
 ## Features
 - **Every addon in one menu:** pinned ones first, then A-Z. An addon with no minimap button is listed too, and a click opens its settings page, its Ace3 options or its slash command. A row does what that addon's own minimap button does: left, right and middle click, and its tooltip on hover. Addons that draw their own button (no LibDBIcon) are found too.
-- **Search:** type to find addons, game windows, links, gear sets and talent groups. Results come under a heading per kind, with a count. Up/Down, Tab, Enter and Escape work. The box edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word at a time, click to place the cursor.
+- **Search:** type to find addons, game windows, links, gear sets and talent groups. Results come under a heading per kind, with a count. Enter commits the search and gives the keyboard back to the game (so the next Enter opens chat); a click opens a result, or Ctrl+Enter the selected one. Shift-click an item or quest result to link it to chat or wherever links go. The box edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word at a time, click to place the cursor.
 - **Hides the other minimap buttons (on by default):** every addon is still in the menu. Keep any button you want on the minimap, or turn hiding off. The addons' own settings aren't changed, so disabling Launchpad brings every button back.
 - **Game windows:** character, reputation, skills, PvP, spellbook, talents, professions, quests, map, friends, guild, groups and the rest as tiles. They click the game's own buttons, so they work out of combat only. Each tile can be turned off.
 - **Gear sets:** click one to put it on. In combat it goes on when the fight ends. New sets, updates and deletes from the settings window.
@@ -77,6 +77,7 @@ Launchpad.AddSearchProvider({
     -- "+N more" row: clicking it calls Search(query, { kind = 20 }) for a longer list.
     Search = function(query, more) return { { label = "A result", note = "Thing", group = "Things" } } end,
     Open = function(result) end,
+    Link = function(result) return "text or a |H link" end,   -- optional: what a shift-click sends to chat
     Icon = function(result, texture) end,   -- optional
     Tip = function(result, tooltip) end,    -- optional
 })
@@ -84,7 +85,7 @@ Launchpad.AddSearchProvider({
 
 ## Development
 - `python tools/test/run.py <folder holding lupa>` loads the addon against a small mock of the game's API and runs `tools/test/smoke.lua` (`pip install lupa --target <folder>`). It proves the Lua runs and the logic holds; layout and keys need checking in game.
-- `tools/check.sh` lints both files and runs `tools/test-launchpad.lua`, a scenario test against a mock of the game's API. Both need Matt's AddonDevTools folder (`lint.sh`, `luarun.ps1`, `wowmock.lua`), which isn't in this repo, and the test has his paths written in.
+- `tools/check.sh` lints both files and runs `tools/test-launchpad.lua`, a scenario test against a mock of the game's API. Both need Matt's AddonDevTools folder (`lint.sh`, `luarun.ps1`, `wowmock.lua`), which isn't in this repo, and the test has his paths written in. It also still presses Enter to open results, which stopped in 0.16.0, so it needs updating before it can pass.
 - `tools/make_icon.py` builds `icon.ico` for the DrangedAddons manager.
 
 Includes LibStub, CallbackHandler, LibDataBroker, LibDBIcon and Matt's LibSummaryPanel (see Libs).

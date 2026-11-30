@@ -728,6 +728,20 @@ local function IsOwnKey(key)
 	return false
 end
 
+-- Enter in the search box commits the search: the text and its results stay, anything still being
+-- looked up is looked up now, and the keyboard goes back to the game. It opens nothing (a click
+-- on a result does that, or Ctrl+Enter), so the next Enter opens chat as it always does, with the
+-- menu still up to link from.
+local function Commit()
+	local q = Query()
+	if #q >= L.SEARCH_MIN and L.ProvidersOn() and not providerCache[q] then
+		pendingQuery = nil
+		providerCache[q] = L.SearchProviders(q, providerMore[q])
+	end
+	StopTyping()
+	Refresh()
+end
+
 local function Enter(key)
 	local i = selected or FirstEntry(1, 1)
 	local it = i and items[i]
@@ -768,7 +782,12 @@ local function OnKeyDown(self, key, isRepeat)
 	elseif key == "ESCAPE" then
 		if query ~= "" then SetQuery("") else self:Hide() end
 	elseif key == "ENTER" or key == "NUMPADENTER" then
-		Enter(key)
+		if IsControlKeyDown() then
+			-- Ctrl+Enter opens the selected result, as a click on it does
+			Enter((IsAltKeyDown() and "ALT-" or "") .. "CTRL-" .. (IsShiftKeyDown() and "SHIFT-" or "") .. key)
+		else
+			Commit()
+		end
 	elseif key == "UP" then
 		Move(-1)
 	elseif key == "DOWN" then
@@ -834,7 +853,50 @@ local function LinkName(link)
 	return name
 end
 
+local sendingLink = false -- Launchpad is sending a link out itself: not one to take into the search
+
+-- whether a chat box is open (the game's own answer)
+local function ChatOpen()
+	local util = rawget(_G, "ChatFrameUtil")
+	local ask = (type(util) == "table" and util.GetActiveWindow) or rawget(_G, "ChatEdit_GetActiveWindow")
+	if type(ask) ~= "function" then return false end
+	local ok, box = pcall(ask)
+	return ok and box ~= nil and box ~= false
+end
+
+-- Send a link where the game would send any shift-clicked link: the open chat box, or the auction
+-- house search, a macro, a profession search and so on, by the game's own function and in its own
+-- order. If nothing takes it, chat opens with the link in it. The menu stays open.
+local function SendLink(link)
+	local util = rawget(_G, "ChatFrameUtil")
+	local insert = (type(util) == "table" and util.InsertLink) or rawget(_G, "ChatEdit_InsertLink")
+	local took = false
+	if type(insert) == "function" then
+		sendingLink = true
+		local ok, result = pcall(insert, link)
+		sendingLink = false
+		took = ok and result and true or false
+	end
+	if not took then
+		local open = (type(util) == "table" and util.OpenChat) or rawget(_G, "ChatFrame_OpenChat")
+		if type(open) == "function" then pcall(open, link) end
+	end
+	-- the keyboard is the chat box's (or that window's) now
+	if typing then StopTyping() end
+end
+
+-- a shift-click on a result: link it, if its addon can say what its link is
+local function LinkItem(it)
+	local r = it and it.action
+	if not (r and r.kind == "found" and not r.more and type(r.provider.Link) == "function") then return false end
+	local ok, link = pcall(r.provider.Link, r)
+	if not ok or type(link) ~= "string" or link == "" then return false end
+	SendLink(link)
+	return true
+end
+
 local function TakeLink(link)
+	if sendingLink then return end
 	if not (menu and menu:IsShown()) or type(link) ~= "string" then return end
 	local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
 	if focus then return end
@@ -1002,6 +1064,8 @@ local function Row(parent, withStar)
 	b:SetScript("OnEnter", RowEnter)
 	b:SetScript("OnLeave", RowLeave)
 	b:SetScript("OnClick", function(self, mouseButton)
+		-- a shift-click links a result that has a link (an item, a quest): the menu stays open
+		if mouseButton == "LeftButton" and IsShiftKeyDown() and LinkItem(self.item) then return end
 		-- a game window's row is covered by a secure button that takes its clicks
 		if Selectable(self.item) and not self.item.window then Run(self.item, mouseButton) end
 	end)
@@ -1132,6 +1196,8 @@ JumpKey = function(key)
 		flyout.sel = math.min(n, (flyout.sel or 0) + 1)
 		PaintJump()
 	elseif key == "ENTER" or key == "NUMPADENTER" then
+		-- as in the list: Ctrl+Enter opens, plain Enter commits the search
+		if not IsControlKeyDown() then return false end
 		RunJump(flyout.sel or 1)
 	elseif key == "LEFT" or key == "ESCAPE" then
 		HideJump()
@@ -1235,6 +1301,8 @@ local function CreateMenu()
 	sb.blink = 0
 	sb:SetScript("OnUpdate", function(self, elapsed)
 		if not typing then return end
+		-- a chat box (or any other text box) has taken the keyboard: the search lets go of it
+		if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return StopTyping() end
 		self.blink = (self.blink + (elapsed or 0)) % 1
 		self.caret:SetAlpha(self.blink < 0.55 and 1 or 0)
 		RepeatHeld()
@@ -1254,6 +1322,8 @@ local function CreateMenu()
 		GameTooltip:AddLine("Search", 1, 1, 1)
 		GameTooltip:AddLine("Type, or shift-click an item, a link in chat or a quest to search for it.", 0.8, 0.8, 0.8, true)
 		GameTooltip:AddLine("It edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word.", 0.6, 0.6, 0.6, true)
+		GameTooltip:AddLine("Enter keeps the search and gives the keyboard back, so the next Enter opens chat."
+			.. " Click a result to open it (or Ctrl+Enter); shift-click an item or quest to link it.", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
 	sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1368,7 +1438,11 @@ local function CreateMenu()
 			local onJump = flyout and flyout:IsShown() and flyout:IsMouseOver()
 			-- a shift-click elsewhere is a link on its way to the search box: the menu stays for it
 			local linking = IsShiftKeyDown()
-			if not self:IsMouseOver() and not onJump and not linking and not (start and start:IsMouseOver()) then self:Hide() end
+			-- with a chat box open the menu stays too: you're linking from it, and clicking into chat
+			local chatting = ChatOpen()
+			if not self:IsMouseOver() and not onJump and not linking and not chatting and not (start and start:IsMouseOver()) then
+				self:Hide()
+			end
 		elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
 			fighting = event == "PLAYER_REGEN_DISABLED"
 			-- the secure buttons hide themselves as a fight starts (a state driver), and the

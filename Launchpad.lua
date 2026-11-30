@@ -1385,6 +1385,27 @@ L.AddSearchProvider({
 		local f = ItemTreeFrame()
 		if f and r.key ~= nil then f.OpenPicked(r.key, { restore = false }) end
 	end,
+	-- what a shift-click sends to chat (or the auction house, or wherever links go): an item's
+	-- link, a quest's where the game has one, otherwise the name
+	Link = function(r)
+		if r.itemId then
+			local get = (C_Item and C_Item.GetItemInfo) or rawget(_G, "GetItemInfo")
+			if type(get) == "function" then
+				local ok, _, link = pcall(get, r.itemId)
+				if ok and type(link) == "string" and link ~= "" then return link end
+			end
+			-- an item the game hasn't loaded yet: the link written out, in its quality colour
+			local colour = type(r.display) == "string" and r.display:match("^(|c%x%x%x%x%x%x%x%x)") or "|cffffffff"
+			return colour .. "|Hitem:" .. r.itemId .. "::::::::::::::::::|h[" .. r.label .. "]|h|r"
+		end
+		local quest = type(r.key) == "string" and tonumber(r.key:match("^quest:(%d+)$"))
+		local questLink = rawget(_G, "GetQuestLink")
+		if quest and type(questLink) == "function" then
+			local ok, link = pcall(questLink, quest)
+			if ok and type(link) == "string" and link ~= "" then return link end
+		end
+		return r.label
+	end,
 	Icon = function(r, tex)
 		local it = rawget(_G, "ItemTree")
 		local A = type(it) == "table" and it.Assets or nil
@@ -1414,6 +1435,7 @@ L.AddSearchProvider({
 			if r.note then tt:AddLine(r.note, 0.8, 0.8, 0.8) end
 		end
 		tt:AddLine(YELLOW .. "Click|r to open it in ItemTree", 0.8, 0.8, 0.8)
+		tt:AddLine(YELLOW .. "Shift-click|r to link it in chat", 0.8, 0.8, 0.8)
 	end,
 })
 
