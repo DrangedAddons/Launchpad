@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.1
+- **Enter has one meaning.** Ctrl+Enter no longer opens the selected result: in the search box Enter commits the search, with or without a key held, and once a chat box is open Enter is the chat's. A result opens with a click.
+
 ## 0.16.0
 - **Enter no longer opens a result.** Enter in the search box now commits the search: the text and its results stay, anything still being looked up is looked up at once, and the keyboard goes back to the game. So the next Enter opens chat, as it always does, with the menu still open. A result opens with a click, or Ctrl+Enter for the selected one.
 - **Shift-click a result to link it.** An item goes as a real item link and a quest as a quest link where the game has one; anything else as its name. The link goes where the game would send any shift-clicked link: the open chat box, the auction house search, a macro, a profession search. If nothing takes it, chat opens with the link in it. The menu stays open, so several can be linked in a row.

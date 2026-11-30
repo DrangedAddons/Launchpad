@@ -730,8 +730,9 @@ end
 
 -- Enter in the search box commits the search: the text and its results stay, anything still being
 -- looked up is looked up now, and the keyboard goes back to the game. It opens nothing (a click
--- on a result does that, or Ctrl+Enter), so the next Enter opens chat as it always does, with the
--- menu still up to link from.
+-- on a result does that), so the next Enter opens chat as it always does, with the
+-- menu still up to link from. There is no key that opens a result: Enter has one meaning in the
+-- search box, and another (the game's) once the keyboard is the game's again.
 local function Commit()
 	local q = Query()
 	if #q >= L.SEARCH_MIN and L.ProvidersOn() and not providerCache[q] then
@@ -740,17 +741,6 @@ local function Commit()
 	end
 	StopTyping()
 	Refresh()
-end
-
-local function Enter(key)
-	local i = selected or FirstEntry(1, 1)
-	local it = i and items[i]
-	if not Selectable(it) then return end
-	if it.window then
-		RunWindow(it.window, key)
-	else
-		Run(it, "LeftButton")
-	end
 end
 
 -- isRepeat: a held key repeating (from the search box's OnUpdate), not a new press
@@ -782,12 +772,8 @@ local function OnKeyDown(self, key, isRepeat)
 	elseif key == "ESCAPE" then
 		if query ~= "" then SetQuery("") else self:Hide() end
 	elseif key == "ENTER" or key == "NUMPADENTER" then
-		if IsControlKeyDown() then
-			-- Ctrl+Enter opens the selected result, as a click on it does
-			Enter((IsAltKeyDown() and "ALT-" or "") .. "CTRL-" .. (IsShiftKeyDown() and "SHIFT-" or "") .. key)
-		else
-			Commit()
-		end
+		-- Enter means one thing here, whatever is held with it: commit the search
+		Commit()
 	elseif key == "UP" then
 		Move(-1)
 	elseif key == "DOWN" then
@@ -1195,10 +1181,6 @@ JumpKey = function(key)
 	elseif key == "DOWN" or key == "TAB" then
 		flyout.sel = math.min(n, (flyout.sel or 0) + 1)
 		PaintJump()
-	elseif key == "ENTER" or key == "NUMPADENTER" then
-		-- as in the list: Ctrl+Enter opens, plain Enter commits the search
-		if not IsControlKeyDown() then return false end
-		RunJump(flyout.sel or 1)
 	elseif key == "LEFT" or key == "ESCAPE" then
 		HideJump()
 	else
@@ -1323,7 +1305,7 @@ local function CreateMenu()
 		GameTooltip:AddLine("Type, or shift-click an item, a link in chat or a quest to search for it.", 0.8, 0.8, 0.8, true)
 		GameTooltip:AddLine("It edits like any text box: arrows, Home and End, Shift to select, Ctrl for a word.", 0.6, 0.6, 0.6, true)
 		GameTooltip:AddLine("Enter keeps the search and gives the keyboard back, so the next Enter opens chat."
-			.. " Click a result to open it (or Ctrl+Enter); shift-click an item or quest to link it.", 0.6, 0.6, 0.6, true)
+			.. " Click a result to open it; shift-click an item or quest to link it.", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
 	sb:SetScript("OnLeave", function() GameTooltip:Hide() end)

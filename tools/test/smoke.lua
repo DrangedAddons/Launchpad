@@ -979,7 +979,8 @@ L.StartTyping()
 MODS.ctrl = true
 KeyDown("ENTER")
 MODS.ctrl = false
-check(opened == "item:2589" and not LaunchpadMenu:IsShown(), "Ctrl+Enter opens the selected result", tostring(opened))
+check(opened == nil and LaunchpadMenu:IsShown() and not L.Typing(), "Enter with Ctrl held is the same Enter: it commits and opens nothing",
+    tostring(opened))
 -- shift-click a result: it goes where the game sends links, and the menu stays
 Search("linen")
 local function ShiftClick(label)
@@ -1032,9 +1033,7 @@ KeyDown("ENTER")
 check(#bazaarCalls == callsBefore and LaunchpadMenu:IsShown(), "Enter in a jump list opens nothing either")
 L.StartTyping()
 KeyDown("RIGHT")
-MODS.ctrl = true
-KeyDown("ENTER")
-MODS.ctrl = false
-check(#bazaarCalls == callsBefore + 1 and not LaunchpadMenu:IsShown(), "Ctrl+Enter there runs the picked link")
+LaunchpadJumpList.rows[1]._scripts.OnClick(LaunchpadJumpList.rows[1], "LeftButton")
+check(#bazaarCalls == callsBefore + 1 and not LaunchpadMenu:IsShown(), "a click on a jump-list link runs it")
 
 Say(FAILS == 0 and "ALL PASSED" or (FAILS .. " FAILED"))
